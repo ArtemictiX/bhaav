@@ -1,0 +1,14 @@
+{
+  "is_quote_document": 0.96,
+  "is_legible": 0.99,
+  "is_cropped": 0.03,
+  "totals_visible": 0.98,
+  "writing_style": "printed",
+  "writing_style_confidence": 0.98,
+  "proceed_recommended": true,
+  "warnings": [],
+  "source": "fixture",
+  "raw": {
+    "note": "Placeholder fixture for synthetic_landlord."
+  }
+}

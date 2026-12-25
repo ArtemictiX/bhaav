@@ -1,0 +1,14 @@
+{
+  "is_quote_document": 0.98,
+  "is_legible": 0.99,
+  "is_cropped": 0.04,
+  "totals_visible": 0.97,
+  "writing_style": "printed",
+  "writing_style_confidence": 0.99,
+  "proceed_recommended": true,
+  "warnings": [],
+  "source": "fixture",
+  "raw": {
+    "note": "Placeholder fixture until live clef smoke test records real output."
+  }
+}

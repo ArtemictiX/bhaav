@@ -1,0 +1,6 @@
+{
+  "title": "Synthetic Garage Estimate (DEMO-001)",
+  "vendor_type": "garage",
+  "description": "Printed synthetic job card with an intentional ₹400 subtotal mismatch, vague 'Misc consumables', labour/fitting overlap, and missing warranty/old-part terms.",
+  "synthetic": true
+}

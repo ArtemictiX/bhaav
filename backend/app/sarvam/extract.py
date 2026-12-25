@@ -1,0 +1,370 @@
+from __future__ import annotations
+
+import json
+import re
+import time
+from typing import Any
+
+from app.cache import cache_get, cache_set, demo_cache_key
+from app.config import get_settings
+from app.numbers import parse_inr, parse_percent, parse_quantity
+from app.sarvam.client import get_client
+from app.schemas import ItemType, LineItem, Quote, QuoteTerms, TaxLine, TelemetryEvent, VendorType
+from app.telemetry import make_event
+
+EXTRACT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "document_type": {
+            "type": "string",
+            "description": "Type of document such as estimate, quote, job card, invoice, or bill.",
+        },
+        "vendor_type": {
+            "type": "string",
+            "enum": ["garage", "contractor", "landlord", "caterer", "lab", "other"],
+            "description": "Category of service provider. Do NOT include any names or phone numbers.",
+        },
+        "language": {
+            "type": "string",
+            "description": "Primary language code or name if obvious (e.g. en-IN, hi-IN).",
+        },
+        "line_items": {
+            "type": "array",
+            "description": "All billed line items in order. Do NOT include PII like customer/vendor names, phone numbers, addresses, vehicle numbers, or account numbers.",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "description": {"type": "string", "description": "Line item description or charge name."},
+                    "quantity": {"type": "string", "description": "Printed quantity if present, else empty."},
+                    "unit": {"type": "string", "description": "Unit such as pcs, sq.ft, hours, or empty."},
+                    "rate": {"type": "string", "description": "Printed unit rate if present, else empty."},
+                    "amount": {"type": "string", "description": "Printed line total amount in INR, or empty if unreadable."},
+                    "raw_text": {"type": "string", "description": "Short verbatim row text excluding any PII."},
+                },
+            },
+        },
+        "subtotal": {"type": "string", "description": "Printed subtotal before tax if present."},
+        "tax_lines": {
+            "type": "array",
+            "description": "Explicitly printed tax rows such as CGST, SGST, IGST, or GST.",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "label": {"type": "string", "description": "Tax label such as GST, CGST, or SGST."},
+                    "taxable_base": {"type": "string", "description": "Only the explicitly printed taxable amount for this line. Never calculate."},
+                    "rate_percent": {"type": "string", "description": "Printed tax rate percentage such as 18 or 9."},
+                    "amount": {"type": "string", "description": "Printed tax amount in INR."},
+                },
+            },
+        },
+        "discount": {"type": "string", "description": "Printed discount amount if present."},
+        "total": {"type": "string", "description": "Printed grand total amount in INR."},
+        "gstin_present": {
+            "type": "boolean",
+            "description": "True if a 15-char GSTIN is visibly printed on the bill, False if clearly absent. Never output the GSTIN string itself.",
+        },
+        "composition_declared": {
+            "type": "boolean",
+            "description": "True only if the bill explicitly states Composition Scheme / Composition Dealer / Bill of Supply.",
+        },
+        "warranty": {"type": "string", "description": "Printed warranty terms if present."},
+        "timeline": {"type": "string", "description": "Printed completion timeline or delivery date if present."},
+        "payment_terms": {"type": "string", "description": "Printed payment or advance terms if present."},
+        "old_parts": {"type": "string", "description": "Printed note on returning replaced old parts if present."},
+    },
+}
+
+_VALID_VENDORS = {"garage", "contractor", "landlord", "caterer", "lab", "other"}
+
+
+def infer_item_type(description: str, raw_text: str | None = None) -> ItemType:
+    text = f"{description} {raw_text or ''}".lower()
+    if re.fullmatch(r"(?:output\s+)?(?:[cis]?gst|vat|tax)(?:\s*(?:@|at)?\s*\d+(?:\.\d+)?\s*%?)?", description.strip(), re.I):
+        return "tax"
+    if any(k in text for k in ("discount", "rebate", "less:", "concession")):
+        return "discount"
+    if any(k in text for k in ("labour", "labor", "mazdoori", "fitting", "installation", "service charge", "workmanship")):
+        return "labour"
+    if any(k in text for k in ("misc", "consumable", "sundries", "handling", "convenience", "packing", "fee")):
+        return "fee"
+    if any(
+        k in text
+        for k in (
+            "clutch", "brake", "filter", "oil", "paint", "ply", "wire", "pipe",
+            "cement", "tile", "part", "plate", "bearing", "belt", "material", "spare",
+        )
+    ):
+        return "part"
+    if description.strip():
+        return "other"
+    return "unknown"
+
+
+def _extract_row_annotation(ann_entry: Any) -> tuple[float | None, list[float] | None]:
+    """Parse Sarvam Document AI Extract per-row annotation for confidence and normalized bbox."""
+    if not isinstance(ann_entry, dict):
+        return None, None
+
+    confs: list[float] = []
+    boxes: list[list[float]] = []
+
+    def _visit(node: Any) -> None:
+        if not isinstance(node, dict):
+            return
+        conf = node.get("confidence")
+        if isinstance(conf, (int, float)) and not isinstance(conf, bool):
+            confs.append(max(0.0, min(1.0, float(conf))))
+        sources = node.get("sources")
+        if isinstance(sources, list):
+            for src in sources:
+                if not isinstance(src, dict):
+                    continue
+                raw_box = src.get("bbox_norm") or src.get("region_norm")
+                if (
+                    isinstance(raw_box, list)
+                    and len(raw_box) == 4
+                    and all(isinstance(v, (int, float)) for v in raw_box)
+                ):
+                    boxes.append([max(0.0, min(1.0, float(v))) for v in raw_box])
+
+    if "confidence" in ann_entry or "sources" in ann_entry:
+        _visit(ann_entry)
+    for field in ("description", "amount", "rate", "quantity", "raw_text"):
+        if field in ann_entry:
+            _visit(ann_entry[field])
+
+    confidence = round(min(confs), 3) if confs else None
+    bbox: list[float] | None = None
+    if boxes:
+        bbox = [
+            round(min(b[0] for b in boxes), 4),
+            round(min(b[1] for b in boxes), 4),
+            round(max(b[2] for b in boxes), 4),
+            round(max(b[3] for b in boxes), 4),
+        ]
+    return confidence, bbox
+
+
+_PII_KEYS = {"gstin", "gst_number", "gst_no", "phone", "phone_number", "mobile", "email", "address", "customer_name", "vendor_name", "vehicle_number", "account_number"}
+_GSTIN_VALUE_RE = re.compile(
+    r"(?<![0-9A-Z])[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z](?![0-9A-Z])",
+    re.IGNORECASE | re.ASCII,
+)
+_PRIVATE_KEYS = {key.replace("_", "") for key in _PII_KEYS} | {
+    "gstinumber", "gstinnumber", "gstinno", "mobilenumber", "emailaddress",
+    "bankaccountnumber", "registrationnumber", "vehicleno", "billingaddress",
+    "shippingaddress", "customerphone", "vendorphone", "upiid", "pan", "aadhaar",
+}
+_CONTACT = re.compile(
+    r"(?<![\w.+-])[\w.+-]+@[\w.-]+|(?<!\w)(?:\+91[ -]?)?[6-9]\d{4}[ -]?\d{5}(?!\w)"
+    r"|\b[A-Z]{2}[ -]?\d{2}[ -]?[A-Z]{1,3}[ -]?\d{4}\b", re.I | re.ASCII
+)
+_NUMERIC_FIELDS = {"quantity", "rate", "amount", "subtotal", "total", "discount", "taxable_base", "rate_percent"}
+
+
+def strip_pii_fields(obj: Any, *, field: str = "") -> Any:
+    """Defense in depth for provider output. Inputs still require visual redaction."""
+    if isinstance(obj, dict):
+        return {
+            k: strip_pii_fields(v, field=str(k))
+            for k, v in obj.items()
+            if re.sub(r"[^a-z0-9]", "", str(k).lower()) not in _PRIVATE_KEYS
+        }
+    if isinstance(obj, list):
+        return [strip_pii_fields(v) for v in obj]
+    if isinstance(obj, str):
+        cleaned = _GSTIN_VALUE_RE.sub("[REDACTED_GSTIN]", obj)
+        if field in _NUMERIC_FIELDS and re.fullmatch(r"[\d.,% ₹+-]+", cleaned):
+            return cleaned
+        return _CONTACT.sub("[REDACTED]", cleaned)
+    return obj
+
+
+def normalize_extracted_payload(
+    payload: dict[str, Any],
+    annotations: dict[str, Any] | None = None,
+) -> Quote:
+    """Convert raw Sarvam Vision Extract JSON + annotations into a validated Quote (boolean-only GSTIN)."""
+    raw_gstin_present = payload.get("gstin_present")
+    if not isinstance(raw_gstin_present, bool):
+        stray_gstin = payload.get("gstin")
+        raw_gstin_present = True if (isinstance(stray_gstin, str) and stray_gstin.strip()) else None
+
+    payload = strip_pii_fields(payload)
+    vendor_raw = str(payload.get("vendor_type") or "other").lower().strip()
+    vendor_type: VendorType = vendor_raw if vendor_raw in _VALID_VENDORS else "other"  # type: ignore[assignment]
+    ann_rows = annotations.get("line_items") if isinstance(annotations, dict) else None
+
+    line_items: list[LineItem] = []
+    for idx, raw in enumerate(payload.get("line_items") or [], start=1):
+        if not isinstance(raw, dict):
+            continue
+        desc = str(raw.get("description") or "").strip()
+        raw_text = str(raw.get("raw_text") or "").strip() or None
+        qty = parse_quantity(raw.get("quantity"))
+        rate = parse_inr(raw.get("rate"))
+        amt = parse_inr(raw.get("amount"))
+        unit = str(raw.get("unit")).strip() if raw.get("unit") not in (None, "") else None
+        readable = bool(desc) and (amt is not None or rate is not None)
+        ann_entry = ann_rows[idx - 1] if isinstance(ann_rows, list) and (idx - 1) < len(ann_rows) else None
+        conf, bbox = _extract_row_annotation(ann_entry)
+        line_items.append(
+            LineItem(
+                id=f"r{idx}",
+                description=desc,
+                quantity=qty,
+                unit=unit,
+                rate=rate,
+                amount=amt,
+                item_type=infer_item_type(desc, raw_text),
+                raw_text=raw_text or (desc if not readable else None),
+                readable=readable,
+                confidence=conf,
+                bbox_norm=bbox,
+            )
+        )
+
+    tax_lines: list[TaxLine] = []
+    for raw_tax in payload.get("tax_lines") or []:
+        if not isinstance(raw_tax, dict):
+            continue
+        label = str(raw_tax.get("label") or "Tax").strip()
+        tax_lines.append(
+            TaxLine(
+                label=label,
+                taxable_base=parse_inr(raw_tax.get("taxable_base")),
+                rate_percent=parse_percent(raw_tax.get("rate_percent")),
+                amount=parse_inr(raw_tax.get("amount")),
+            )
+        )
+
+    return Quote(
+        document_type=str(payload.get("document_type") or "estimate").strip(),
+        vendor_type=vendor_type,
+        line_items=line_items,
+        subtotal_stated=parse_inr(payload.get("subtotal")),
+        tax_lines=tax_lines,
+        discount=parse_inr(payload.get("discount")),
+        total_stated=parse_inr(payload.get("total")),
+        gstin_present=raw_gstin_present,
+        composition_declared=payload.get("composition_declared") if isinstance(payload.get("composition_declared"), bool) else None,
+        terms=QuoteTerms(
+            warranty=str(payload.get("warranty")).strip() if payload.get("warranty") else None,
+            timeline=str(payload.get("timeline")).strip() if payload.get("timeline") else None,
+            payment=str(payload.get("payment_terms")).strip() if payload.get("payment_terms") else None,
+            old_parts=str(payload.get("old_parts")).strip() if payload.get("old_parts") else None,
+        ),
+        language=str(payload.get("language")).strip() if payload.get("language") else None,
+    )
+
+
+def run_extract(
+    image_bytes: bytes,
+    filename: str,
+    mime_type: str,
+    *,
+    sample_id: str | None = None,
+    events: list[TelemetryEvent] | None = None,
+) -> Quote:
+    settings = get_settings()
+
+    if settings.bhaav_mode == "fixture" or (sample_id is not None and not settings.key_configured):
+        if sample_id is not None:
+            fx = settings.samples_dir / sample_id / "extract.json"
+            if fx.exists():
+                raw = json.loads(fx.read_text(encoding="utf-8"))
+                if events is not None:
+                    events.append(
+                        make_event(
+                            "Document AI",
+                            "sarvam-vision",
+                            0,
+                            source="fixture",
+                            pages=1,
+                            note="preloaded sample",
+                        )
+                    )
+                # Accept either already-normalized Quote JSON or raw extract result JSON
+                if "line_items" in raw and raw.get("subtotal_stated") is not None:
+                    return Quote.model_validate(raw)
+                return normalize_extracted_payload(raw)
+        raise RuntimeError(
+            "BHAAV_MODE=fixture cannot extract new uploads. Set SARVAM_API_KEY in backend/.env "
+            "and BHAAV_MODE=live, or pick a preloaded sample."
+        )
+
+    cache_key = demo_cache_key(image_bytes, sample_id, "sarvam-vision", f"extract_{settings.extract_mode}_v1")
+    cached = cache_get(cache_key) if cache_key else None
+    if cached is not None:
+        if events is not None:
+            events.append(make_event("Document AI", "sarvam-vision", 0, source="cache", pages=1))
+        if isinstance(cached, dict) and "result" in cached:
+            return normalize_extracted_payload(cached["result"], annotations=cached.get("annotations"))
+        return normalize_extracted_payload(cached)
+
+    client = get_client()
+    t0 = time.perf_counter()
+    try:
+        # Leave model omitted per sarvamai SDK spec (default sarvam-vision-v1; passing "sarvam-vision" returns 400 MODEL_INVALID).
+        job = client.doc_ai.extract(
+            file=[("document." + mime_type.split("/")[-1], image_bytes, mime_type)],
+            schema=json.dumps(EXTRACT_SCHEMA),
+            output_format="json",
+            mode=settings.extract_mode,
+            instructions=(
+                "Extract quote/estimate line items, taxes, totals, and terms. "
+                "Set gstin_present as a boolean only. Do NOT extract GSTIN strings, personal names, "
+                "phone numbers, addresses, vehicle numbers, or bank/account numbers."
+            ),
+        )
+
+        deadline = time.perf_counter() + 180
+        status_resp = None
+        while time.perf_counter() < deadline:
+            time.sleep(1.5)
+            status_resp = client.doc_ai.get_status(job.job_id, run_id=job.run_id)
+            if status_resp.status in {"completed", "partially_completed", "failed", "rejected"}:
+                break
+
+        if status_resp is None or status_resp.status not in {"completed", "partially_completed"}:
+            reason = status_resp.status if status_resp else "timeout"
+            raise RuntimeError(f"Sarvam Document AI Extract did not complete (status={reason}).")
+
+        results = client.doc_ai.get_results(job.job_id, run_id=job.run_id, format="json")
+    except RuntimeError:
+        raise
+    except Exception as exc:
+        code = None
+        body = getattr(exc, "body", None)
+        if isinstance(body, dict):
+            code = body.get("code") or body.get("title")
+        status_code = getattr(exc, "status_code", None)
+        suffix = f" ({status_code} {code})" if status_code and code else f" ({type(exc).__name__})"
+        raise RuntimeError(f"Sarvam Document AI Extract failed{suffix}. You can retry or enter rows manually.") from exc
+    ms = int((time.perf_counter() - t0) * 1000)
+    raw_result: dict[str, Any] = getattr(results, "result", None) or {}
+    if isinstance(raw_result, dict) and not isinstance(raw_result.get("gstin_present"), bool):
+        stray_gstin = raw_result.get("gstin")
+        if isinstance(stray_gstin, str) and stray_gstin.strip():
+            raw_result = {**raw_result, "gstin_present": True}
+    sanitized_result: dict[str, Any] = strip_pii_fields(raw_result)
+    raw_annotations: dict[str, Any] | None = getattr(results, "annotations", None)
+    if hasattr(raw_annotations, "model_dump"):
+        raw_annotations = raw_annotations.model_dump()
+    sanitized_annotations: dict[str, Any] | None = strip_pii_fields(raw_annotations) if raw_annotations is not None else None
+    pages = getattr(getattr(results, "usage", None), "pages_succeeded", None) or 1
+
+    if cache_key:
+        cache_set(cache_key, {"result": sanitized_result, "annotations": sanitized_annotations})
+    if events is not None:
+        events.append(
+            make_event(
+                "Document AI",
+                "sarvam-vision",
+                ms,
+                source="live",
+                pages=pages,
+                note=f"mode={settings.extract_mode}, status={status_resp.status}",
+            )
+        )
+    return normalize_extracted_payload(sanitized_result, annotations=sanitized_annotations)

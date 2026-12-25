@@ -1,0 +1,76 @@
+{
+  "document_type": "estimate",
+  "vendor_type": "contractor",
+  "language": "en-IN",
+  "line_items": [
+    {
+      "id": "r1",
+      "description": "2BHK Painting work lump sum",
+      "quantity": null,
+      "unit": null,
+      "rate": null,
+      "amount": "24000.00",
+      "item_type": "labour",
+      "raw_text": "2BHK Painting work lump sum | - | - | 24,000",
+      "readable": true,
+      "confidence": 0.94,
+      "bbox_norm": [0.062, 0.274, 0.938, 0.312]
+    },
+    {
+      "id": "r2",
+      "description": "Wall putty bags",
+      "quantity": "4.00",
+      "unit": "bag",
+      "rate": "650.00",
+      "amount": "2900.00",
+      "item_type": "part",
+      "raw_text": "Wall putty bags | 4 | 650 | 2,900",
+      "readable": true,
+      "confidence": 0.68,
+      "bbox_norm": [0.062, 0.325, 0.938, 0.363]
+    },
+    {
+      "id": "r3",
+      "description": "Waterproofing (incl. GST)",
+      "quantity": "1.00",
+      "unit": "job",
+      "rate": "6000.00",
+      "amount": "6000.00",
+      "item_type": "other",
+      "raw_text": "Waterproofing (incl. GST) | 1 | 6,000 | 6,000",
+      "readable": true,
+      "confidence": 0.91,
+      "bbox_norm": [0.062, 0.375, 0.938, 0.414]
+    },
+    {
+      "id": "r4",
+      "description": "",
+      "quantity": null,
+      "unit": null,
+      "rate": null,
+      "amount": null,
+      "item_type": "unknown",
+      "raw_text": "[smudged / torn ink line ???]",
+      "readable": false,
+      "confidence": 0.22,
+      "bbox_norm": [0.062, 0.426, 0.938, 0.465]
+    }
+  ],
+  "subtotal_stated": "34100.00",
+  "tax_lines": [
+    {
+      "label": "GST",
+      "rate_percent": "18.00",
+      "amount": "6138.00"
+    }
+  ],
+  "discount": null,
+  "total_stated": "40238.00",
+  "gstin_present": false,
+  "terms": {
+    "warranty": null,
+    "timeline": "approx. 1 week",
+    "payment": "60% advance before material delivery.",
+    "old_parts": null
+  }
+}

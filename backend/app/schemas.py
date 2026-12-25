@@ -1,0 +1,345 @@
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, BeforeValidator, Field, field_serializer, model_validator
+
+from app.numbers import parse_inr
+
+VendorType = Literal["garage", "contractor", "landlord", "caterer", "lab", "other"]
+ItemType = Literal["part", "labour", "tax", "discount", "fee", "other", "unknown"]
+Severity = Literal["red", "amber", "grey"]
+MathStatus = Literal["ok", "issues", "inconclusive"]
+DecisionSource = Literal["clef", "sarvam-prism", "fallback-105b", "abstain", "fixture", "template", "deterministic"]
+
+
+def _fmt_decimal(value: Decimal | None) -> str | None:
+    if value is None:
+        return None
+    return f"{value.quantize(Decimal('0.01'))}"
+
+
+def _validated_number(value: Any) -> Decimal | None:
+    if value is None:
+        return None
+    amount = parse_inr(value)
+    if amount is None:
+        raise ValueError("Enter a number with valid grouping, e.g. 1,25,000 or 125,000.")
+    return amount
+
+
+LedgerNumber = Annotated[Decimal, BeforeValidator(_validated_number)]
+
+
+class LineItem(BaseModel, extra="forbid"):
+    id: str
+    description: str = ""
+    quantity: LedgerNumber | None = None
+    unit: str | None = None
+    rate: LedgerNumber | None = None
+    amount: LedgerNumber | None = None
+    item_type: ItemType = "unknown"
+    raw_text: str | None = None
+    readable: bool = True
+    confidence: float | None = None
+    bbox_norm: list[float] | None = None
+
+    @field_serializer("quantity", "rate", "amount")
+    def _ser_decimal(self, value: Decimal | None) -> str | None:
+        return _fmt_decimal(value)
+
+
+class TaxLine(BaseModel, extra="forbid"):
+    taxable_base: LedgerNumber | None = None
+    label: str
+    rate_percent: LedgerNumber | None = None
+    amount: LedgerNumber | None = None
+
+    @field_serializer("taxable_base", "rate_percent", "amount")
+    def _ser_decimal(self, value: Decimal | None) -> str | None:
+        return _fmt_decimal(value)
+
+
+class QuoteTerms(BaseModel):
+    warranty: str | None = None
+    timeline: str | None = None
+    payment: str | None = None
+    old_parts: str | None = None
+
+
+class Quote(BaseModel, extra="forbid"):
+    @model_validator(mode="before")
+    @classmethod
+    def discard_legacy_identifier(cls, data: Any) -> Any:
+        # Older clients sent a raw identifier. Only the boolean belongs in a quote.
+        if isinstance(data, dict) and "gstin" in data:
+            return {k: v for k, v in data.items() if k != "gstin"}
+        return data
+
+    document_type: str = "estimate"
+    vendor_type: VendorType = "other"
+    line_items: list[LineItem] = Field(default_factory=list)
+    subtotal_stated: LedgerNumber | None = None
+    tax_lines: list[TaxLine] = Field(default_factory=list)
+    discount: LedgerNumber | None = None
+    total_stated: LedgerNumber | None = None
+    gstin_present: bool | None = None
+    gstin_valid: bool | None = None
+    composition_declared: bool | None = None
+    terms: QuoteTerms = Field(default_factory=QuoteTerms)
+    language: str | None = None
+
+    @field_serializer("subtotal_stated", "discount", "total_stated")
+    def _ser_decimal(self, value: Decimal | None) -> str | None:
+        return _fmt_decimal(value)
+
+
+class MathFinding(BaseModel):
+    tax_index: int | None = None
+    code: str
+    severity: Literal["red", "amber"]
+    row_ids: list[str] = Field(default_factory=list)
+    expected: Decimal | None = None
+    actual: Decimal | None = None
+    delta: Decimal | None = None
+    message: str
+
+    @field_serializer("expected", "actual", "delta")
+    def _ser_decimal(self, value: Decimal | None) -> str | None:
+        return _fmt_decimal(value)
+
+
+class RuleFinding(BaseModel):
+    code: str
+    severity: Severity
+    row_ids: list[str] = Field(default_factory=list)
+    title: str
+    message: str
+    citation: str | None = None
+    action: str
+
+
+class RowFlag(BaseModel):
+    row_id: str
+    label: str
+    severity: Severity
+    confidence: float | None = None
+    evaluable_confidence: float | None = None
+    probs: dict[str, float] = Field(default_factory=dict)
+    message: str
+    source: DecisionSource = "abstain"
+
+
+class QuoteFlag(BaseModel):
+    code: str
+    label: str
+    severity: Severity
+    probability: float | None = None
+    message: str
+    source: DecisionSource = "abstain"
+
+
+class PreflightResult(BaseModel):
+    is_quote_document: float | None = None
+    is_legible: float | None = None
+    is_cropped: float | None = None
+    totals_visible: float | None = None
+    writing_style: str | None = None
+    writing_style_confidence: float | None = None
+    proceed_recommended: bool = True
+    warnings: list[str] = Field(default_factory=list)
+    source: DecisionSource = "abstain"
+    raw: dict[str, Any] = Field(default_factory=dict)
+
+
+class Question(BaseModel):
+    row_id: str | None = None
+    text_en: str
+    text_local: str
+    lang: str = "hi-IN"
+    source: Literal["sarvam-105b", "template", "fixture"] = "template"
+
+
+class TelemetryEvent(BaseModel):
+    product: str
+    model: str
+    ms: int
+    est_cost_inr: float | None = None
+    source: str = "live"
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    pages: int | None = None
+    note: str | None = None
+
+
+class WhatsAppText(BaseModel):
+    en: str
+    hi: str
+    hinglish: str
+
+
+class WhatsAppConcern(WhatsAppText):
+    id: str
+
+
+class WhatsAppComposer(BaseModel):
+    opener: WhatsAppText
+    points: list[WhatsAppConcern] = Field(default_factory=list)
+    closer: WhatsAppText | None = None
+
+    def drafts(self) -> dict[str, str]:
+        result = {}
+        for lang, opening in self.opener.model_dump().items():
+            body = "\n".join(
+                f"{n}. {getattr(point, lang)}" for n, point in enumerate(self.points, 1)
+            )
+            ending = getattr(self.closer, lang) if self.closer else ""
+            result[lang] = "\n\n".join(filter(None, (opening, body, ending)))
+        return result
+
+
+class AuditResult(BaseModel):
+    whatsapp_composer: WhatsAppComposer | None = None
+    math_findings: list[MathFinding] = Field(default_factory=list)
+    math_status: MathStatus = "inconclusive"
+    math_discrepancy_total: Decimal | None = Decimal("0.00")
+    math_discrepancy_conflict: bool = False
+    clarify_exposure_total: Decimal = Decimal("0.00")
+    verdict_en: str = ""
+    verdict_hi: str = ""
+    rule_findings: list[RuleFinding] = Field(default_factory=list)
+    row_flags: list[RowFlag] = Field(default_factory=list)
+    quote_flags: list[QuoteFlag] = Field(default_factory=list)
+    questions: list[Question] = Field(default_factory=list)
+    whatsapp_drafts: dict[str, str] = Field(default_factory=dict)
+    telemetry: list[TelemetryEvent] = Field(default_factory=list)
+
+    @field_serializer("math_discrepancy_total", "clarify_exposure_total")
+    def _ser_decimal(self, value: Decimal | None) -> str | None:
+        return _fmt_decimal(value)
+
+
+class SampleMeta(BaseModel):
+    id: str
+    title: str
+    vendor_type: VendorType
+    description: str
+    synthetic: bool = True
+    image_url: str
+
+
+class AnalyzeResponse(BaseModel):
+    sample_id: str | None = None
+    preflight: PreflightResult
+    quote: Quote
+    audit: AuditResult
+    telemetry: list[TelemetryEvent] = Field(default_factory=list)
+
+
+# --- Upgrade B: Estimate vs Final Bill Compare ---
+
+class CompareRequest(BaseModel):
+    estimate: Quote
+    final_bill: Quote
+
+
+class DiffFinding(BaseModel):
+    code: str
+    severity: Literal["red", "amber"]
+    estimate_row_id: str | None = None
+    final_row_id: str | None = None
+    description: str
+    estimate_amount: Decimal | None = None
+    final_amount: Decimal | None = None
+    delta: Decimal | None = None
+    pct_change: float | None = None
+    message: str
+
+    @field_serializer("estimate_amount", "final_amount", "delta")
+    def _ser_decimal(self, value: Decimal | None) -> str | None:
+        return _fmt_decimal(value)
+
+
+class CompareResult(BaseModel):
+    estimate_total: Decimal
+    final_total: Decimal
+    estimate_computed: Decimal
+    final_computed: Decimal
+    has_conflict: bool
+    total_delta: Decimal | None
+    total_pct_change: float | None = None
+    findings: list[DiffFinding] = Field(default_factory=list)
+    summary: str
+
+    @field_serializer("estimate_total", "final_total", "estimate_computed", "final_computed", "total_delta")
+    def _ser_decimal(self, value: Decimal | None) -> str | None:
+        return _fmt_decimal(value)
+
+
+# --- Upgrade E: Stage 2 Spoken Pushback Rehearsal ---
+
+class RehearseMessage(BaseModel):
+    role: Literal["vendor", "user"]
+    text: str
+
+
+class RehearseStartRequest(BaseModel):
+    vendor_type: VendorType = "garage"
+    row_id: str
+    row_description: str
+    row_amount: str | None = None
+    flag_label: str = "vague_lump_sum"
+    lang: Literal["hi-IN", "en-IN"] = "hi-IN"
+    generate_audio: bool = True
+
+
+class RehearseTurnRequest(BaseModel):
+    vendor_type: VendorType = "garage"
+    row_id: str
+    row_description: str
+    row_amount: str | None = None
+    flag_label: str = "vague_lump_sum"
+    lang: Literal["hi-IN", "en-IN"] = "hi-IN"
+    history: list[RehearseMessage] = Field(default_factory=list)
+    user_text: str
+    generate_audio: bool = True
+
+
+class RehearseMeters(BaseModel):
+    anchor_held: float
+    politeness_kept: float
+    spec_requested: float
+    outcome: Literal["conceding", "firm_pushback", "defensive", "neutral"] = "neutral"
+    source: DecisionSource = "fixture"
+
+
+class RehearseTurnResponse(BaseModel):
+    vendor_reply: str
+    audio_base64: str | None = None
+    audio_mime: str | None = None
+    meters: RehearseMeters | None = None
+    coach_tip: str
+    suggested_replies: list[str] = Field(default_factory=list)
+    telemetry: list[TelemetryEvent] = Field(default_factory=list)
+
+
+class TranscribeResponse(BaseModel):
+    transcript: str
+    language_code: str | None = None
+    source: str = "live"
+    telemetry: list[TelemetryEvent] = Field(default_factory=list)
+
+
+class VerdictSpeakRequest(BaseModel):
+    quote: Quote
+    lang: Literal["hi-IN", "en-IN"] = "hi-IN"
+
+
+class VerdictSpeakResponse(BaseModel):
+    script: str
+    lang: Literal["hi-IN", "en-IN"] = "hi-IN"
+    audio_base64: str | None = None
+    audio_mime: str | None = None
+    source: str = "fixture"
+    telemetry: list[TelemetryEvent] = Field(default_factory=list)

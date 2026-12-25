@@ -1,0 +1,33 @@
+{
+  "title": "Garage Job Card vs. Final Invoice (Synthetic)",
+  "description": "Compares a pre-approved car service job card against the final delivery bill, catching an unapproved Engine Flush add-on and a ₹800 Labour jump.",
+  "estimate": {
+    "document_type": "job_card",
+    "vendor_type": "garage",
+    "line_items": [
+      { "id": "e1", "description": "Clutch overhaul", "quantity": "1.00", "rate": "8500.00", "amount": "8500.00", "item_type": "part", "readable": true },
+      { "id": "e2", "description": "Labour", "quantity": "1.00", "rate": "3200.00", "amount": "3200.00", "item_type": "labour", "readable": true },
+      { "id": "e3", "description": "Clutch fitting", "quantity": "1.00", "rate": "1500.00", "amount": "1500.00", "item_type": "labour", "readable": true },
+      { "id": "e4", "description": "Misc consumables", "quantity": null, "rate": null, "amount": "2400.00", "item_type": "fee", "readable": true }
+    ],
+    "subtotal_stated": "15600.00",
+    "tax_lines": [{ "label": "GST", "rate_percent": "18.00", "amount": "2808.00" }],
+    "total_stated": "18408.00",
+    "gstin_present": true
+  },
+  "final_bill": {
+    "document_type": "invoice",
+    "vendor_type": "garage",
+    "line_items": [
+      { "id": "f1", "description": "Clutch overhaul", "quantity": "1.00", "rate": "8500.00", "amount": "8500.00", "item_type": "part", "readable": true },
+      { "id": "f2", "description": "Labour", "quantity": "1.00", "rate": "4000.00", "amount": "4000.00", "item_type": "labour", "readable": true },
+      { "id": "f3", "description": "Clutch fitting", "quantity": "1.00", "rate": "1500.00", "amount": "1500.00", "item_type": "labour", "readable": true },
+      { "id": "f4", "description": "Misc consumables", "quantity": null, "rate": null, "amount": "2800.00", "item_type": "fee", "readable": true },
+      { "id": "f5", "description": "Engine flush & AC disinfectant spray", "quantity": "1.00", "rate": "1450.00", "amount": "1450.00", "item_type": "fee", "readable": true }
+    ],
+    "subtotal_stated": "18250.00",
+    "tax_lines": [{ "label": "GST", "rate_percent": "18.00", "amount": "3285.00" }],
+    "total_stated": "21535.00",
+    "gstin_present": true
+  }
+}

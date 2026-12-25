@@ -1,0 +1,76 @@
+{
+  "document_type": "estimate",
+  "vendor_type": "garage",
+  "language": "en-IN",
+  "line_items": [
+    {
+      "id": "r1",
+      "description": "Clutch overhaul",
+      "quantity": "1.00",
+      "unit": "job",
+      "rate": "8500.00",
+      "amount": "8500.00",
+      "item_type": "part",
+      "raw_text": "Clutch overhaul | 1 | 8,500 | 8,500",
+      "readable": true,
+      "confidence": 0.96,
+      "bbox_norm": [0.062, 0.274, 0.938, 0.312]
+    },
+    {
+      "id": "r2",
+      "description": "Labour",
+      "quantity": "1.00",
+      "unit": "job",
+      "rate": "3200.00",
+      "amount": "3200.00",
+      "item_type": "labour",
+      "raw_text": "Labour | 1 | 3,200 | 3,200",
+      "readable": true,
+      "confidence": 0.95,
+      "bbox_norm": [0.062, 0.325, 0.938, 0.363]
+    },
+    {
+      "id": "r3",
+      "description": "Misc consumables",
+      "quantity": null,
+      "unit": null,
+      "rate": null,
+      "amount": "2400.00",
+      "item_type": "fee",
+      "raw_text": "Misc consumables | - | - | 2,400",
+      "readable": true,
+      "confidence": 0.92,
+      "bbox_norm": [0.062, 0.375, 0.938, 0.414]
+    },
+    {
+      "id": "r4",
+      "description": "Clutch fitting",
+      "quantity": "1.00",
+      "unit": "job",
+      "rate": "1500.00",
+      "amount": "1500.00",
+      "item_type": "labour",
+      "raw_text": "Clutch fitting | 1 | 1,500 | 1,500",
+      "readable": true,
+      "confidence": 0.94,
+      "bbox_norm": [0.062, 0.426, 0.938, 0.465]
+    }
+  ],
+  "subtotal_stated": "16000.00",
+  "tax_lines": [
+    {
+      "label": "GST",
+      "rate_percent": "18.00",
+      "amount": "2880.00"
+    }
+  ],
+  "discount": null,
+  "total_stated": "18880.00",
+  "gstin_present": false,
+  "terms": {
+    "warranty": null,
+    "timeline": "to be confirmed",
+    "payment": "Advance 50% required to start work.",
+    "old_parts": null
+  }
+}

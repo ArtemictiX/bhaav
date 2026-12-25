@@ -1,0 +1,23 @@
+# Local agent instructions (keep out of public repo)
+AGENTS.md
+/HANDOFF.md
+/ASTRA_HANDOVER.md
+
+# Secrets
+.env
+backend/.env
+*.env.local
+
+# Caches & build artifacts
+backend/.cache/
+backend/fixtures/raw/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+backend/.venv/
+node_modules/
+frontend/node_modules/
+frontend/dist/
+.DS_Store
+Thumbs.db

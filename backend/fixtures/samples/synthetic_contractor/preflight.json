@@ -1,0 +1,16 @@
+{
+  "is_quote_document": 0.94,
+  "is_legible": 0.76,
+  "is_cropped": 0.08,
+  "totals_visible": 0.95,
+  "writing_style": "mixed",
+  "writing_style_confidence": 0.84,
+  "proceed_recommended": true,
+  "warnings": [
+    "One line appears smudged — review and edit the extracted table before finalizing totals."
+  ],
+  "source": "fixture",
+  "raw": {
+    "note": "Placeholder fixture for synthetic_contractor."
+  }
+}

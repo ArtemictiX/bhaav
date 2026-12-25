@@ -1,0 +1,76 @@
+{
+  "document_type": "settlement",
+  "vendor_type": "landlord",
+  "language": "en-IN",
+  "line_items": [
+    {
+      "id": "r1",
+      "description": "One month rent painting deduction",
+      "quantity": "1.00",
+      "unit": "month",
+      "rate": "28000.00",
+      "amount": "28000.00",
+      "item_type": "fee",
+      "raw_text": "One month rent painting deduction | 1 | 28,000 | 28,000",
+      "readable": true,
+      "confidence": 0.96,
+      "bbox_norm": [0.062, 0.274, 0.938, 0.312]
+    },
+    {
+      "id": "r2",
+      "description": "Deep cleaning lump sum",
+      "quantity": null,
+      "unit": null,
+      "rate": null,
+      "amount": "5500.00",
+      "item_type": "fee",
+      "raw_text": "Deep cleaning lump sum | - | - | 5,500",
+      "readable": true,
+      "confidence": 0.95,
+      "bbox_norm": [0.062, 0.325, 0.938, 0.363]
+    },
+    {
+      "id": "r3",
+      "description": "Geyser servicing",
+      "quantity": "1.00",
+      "unit": "job",
+      "rate": "900.00",
+      "amount": "900.00",
+      "item_type": "labour",
+      "raw_text": "Geyser servicing | 1 | 900 | 900",
+      "readable": true,
+      "confidence": 0.95,
+      "bbox_norm": [0.062, 0.375, 0.938, 0.414]
+    },
+    {
+      "id": "r4",
+      "description": "Geyser servicing",
+      "quantity": "1.00",
+      "unit": "job",
+      "rate": "900.00",
+      "amount": "900.00",
+      "item_type": "labour",
+      "raw_text": "Geyser servicing | 1 | 900 | 900",
+      "readable": true,
+      "confidence": 0.95,
+      "bbox_norm": [0.062, 0.426, 0.938, 0.465]
+    }
+  ],
+  "subtotal_stated": "35300.00",
+  "tax_lines": [
+    {
+      "label": "GST",
+      "rate_percent": "18.00",
+      "amount": "6354.00"
+    }
+  ],
+  "discount": null,
+  "total_stated": "41654.00",
+  "gstin_present": false,
+  "terms": {
+    "warranty": null,
+    "timeline": "after key handover",
+    "payment": "Deducted from security deposit",
+    "old_parts": null
+  }
+}

@@ -1,0 +1,95 @@
+{
+  "note": "Placeholder fixture decisions for synthetic_landlord.",
+  "decisions": {
+    "r1_flag": {
+      "type": "choice",
+      "probs": {
+        "clear": 0.05,
+        "vague_lump_sum": 0.86,
+        "missing_spec_or_brand": 0.07,
+        "possible_overlap_double_bill": 0.02
+      },
+      "top": "vague_lump_sum",
+      "confidence": 0.86,
+      "source": "fixture"
+    },
+    "r1_evaluable": {
+      "type": "noul",
+      "probs": { "yes": 0.20, "no": 0.80 },
+      "top": "no",
+      "confidence": 0.20,
+      "source": "fixture"
+    },
+    "r2_flag": {
+      "type": "choice",
+      "probs": {
+        "clear": 0.06,
+        "vague_lump_sum": 0.84,
+        "missing_spec_or_brand": 0.08,
+        "possible_overlap_double_bill": 0.02
+      },
+      "top": "vague_lump_sum",
+      "confidence": 0.84,
+      "source": "fixture"
+    },
+    "r2_evaluable": {
+      "type": "noul",
+      "probs": { "yes": 0.25, "no": 0.75 },
+      "top": "no",
+      "confidence": 0.25,
+      "source": "fixture"
+    },
+    "r3_flag": {
+      "type": "choice",
+      "probs": {
+        "clear": 0.20,
+        "vague_lump_sum": 0.05,
+        "missing_spec_or_brand": 0.05,
+        "possible_overlap_double_bill": 0.70
+      },
+      "top": "possible_overlap_double_bill",
+      "confidence": 0.70,
+      "source": "fixture"
+    },
+    "r3_evaluable": {
+      "type": "noul",
+      "probs": { "yes": 0.75, "no": 0.25 },
+      "top": "yes",
+      "confidence": 0.75,
+      "source": "fixture"
+    },
+    "r4_flag": {
+      "type": "choice",
+      "probs": {
+        "clear": 0.12,
+        "vague_lump_sum": 0.03,
+        "missing_spec_or_brand": 0.05,
+        "possible_overlap_double_bill": 0.80
+      },
+      "top": "possible_overlap_double_bill",
+      "confidence": 0.80,
+      "source": "fixture"
+    },
+    "r4_evaluable": {
+      "type": "noul",
+      "probs": { "yes": 0.75, "no": 0.25 },
+      "top": "yes",
+      "confidence": 0.75,
+      "source": "fixture"
+    },
+    "missing_warranty": {
+      "type": "noul",
+      "probs": { "yes": 0.35, "no": 0.65 },
+      "top": "no",
+      "confidence": 0.35,
+      "source": "fixture"
+    },
+    "missing_timeline": {
+      "type": "noul",
+      "probs": { "yes": 0.78, "no": 0.22 },
+      "top": "yes",
+      "confidence": 0.78,
+      "source": "fixture"
+    }
+  }
+}
