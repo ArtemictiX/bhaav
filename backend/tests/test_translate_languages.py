@@ -282,4 +282,31 @@ def test_dotted_indic_abbreviations_reject_unrelated_words_and_accept_oblique_fo
     assert "request a corrected bill" in verdict.lower()
 
 
+def test_recorded_garage_sample_audio_requires_exact_unmodified_match():
+    client = TestClient(app)
+    sample = client.post("/api/analyze", data={"sample_id": "synthetic_garage"}).json()
+    garage_quote = sample["quote"]
+
+    # Unmodified synthetic garage sample serves pre-recorded live Bulbul v4 Flash MP3 across all 11 languages
+    for entry in SUPPORTED_LANGUAGES:
+        res = client.post("/api/verdict/speak", json={"quote": garage_quote, "lang": entry["code"]})
+        assert res.status_code == 200
+        body = res.json()
+        assert body["source"] == "recorded_sample"
+        assert body["audio_mime"] == "audio/mpeg"
+        assert body["audio_base64"] and len(body["audio_base64"]) > 1000
+        assert "400" in body["script"]
+
+    # Editing ANY amount immediately invalidates recorded sample audio so stale ₹400 audio is never replayed
+    edited = {**garage_quote, "line_items": [dict(r) for r in garage_quote["line_items"]]}
+    edited["line_items"][2]["amount"] = "2800.00"
+    res_edited = client.post("/api/verdict/speak", json={"quote": edited, "lang": "hi-IN"})
+    assert res_edited.status_code == 200
+    edited_body = res_edited.json()
+    assert edited_body["source"] == "fixture"
+    assert edited_body["audio_base64"] is None
+    assert "400" not in edited_body["script"]
+
+
+
 

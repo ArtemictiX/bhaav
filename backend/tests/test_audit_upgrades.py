@@ -189,7 +189,8 @@ def test_verdict_speak_endpoint_hindi_and_english(monkeypatch):
     hi_body = hi.json()
     assert "₹400" in hi_body["script"]
     assert "GSTIN" in hi_body["script"]
-    assert hi_body["source"] == "fixture"
+    assert hi_body["source"] == "recorded_sample"
+    assert hi_body["audio_base64"]
 
     en = client.post("/api/verdict/speak", json={"quote": sample["quote"], "lang": "en-IN"})
     assert en.status_code == 200

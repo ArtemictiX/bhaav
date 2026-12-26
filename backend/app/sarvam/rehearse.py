@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import re
 import time
@@ -742,6 +743,52 @@ def build_verdict_script(
     return build_verdict_text(quote, math_findings, math_status, rule_findings, lang=lang)
 
 
+def _recorded_garage_verdict(quote: Quote, lang: SupportedLangCode) -> VerdictSpeakResponse | None:
+    """Serve pre-recorded live Bulbul v4 Flash sample audio ONLY for the unmodified synthetic garage quote."""
+    settings = get_settings()
+    garage_dir = settings.samples_dir / "synthetic_garage"
+    extract_path = garage_dir / "extract.json"
+    manifest_path = garage_dir / "verdicts" / "manifest.json"
+    if not extract_path.is_file() or not manifest_path.is_file():
+        return None
+    try:
+        canonical = Quote.model_validate_json(extract_path.read_bytes())
+        if quote.model_dump() != canonical.model_dump():
+            return None
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        entry = manifest.get(lang)
+        if not isinstance(entry, dict):
+            return None
+        fname = str(entry.get("file") or "")
+        if not fname or "/" in fname or "\\" in fname or ".." in fname:
+            return None
+        mp3_path = garage_dir / "verdicts" / fname
+        if not mp3_path.is_file():
+            return None
+        audio_b64 = base64.b64encode(mp3_path.read_bytes()).decode("ascii")
+        script = str(entry.get("script") or "").strip()
+        if not script:
+            return None
+    except (OSError, ValueError, json.JSONDecodeError):
+        return None
+    return VerdictSpeakResponse(
+        script=script,
+        lang=lang,
+        audio_base64=audio_b64,
+        audio_mime="audio/mpeg",
+        source="recorded_sample",
+        telemetry=[
+            make_event(
+                "Bulbul",
+                "bulbul:v4-flash",
+                0,
+                source="recorded_sample",
+                note="Pre-recorded live Bulbul v4 Flash sample for unmodified synthetic garage quote",
+            )
+        ],
+    )
+
+
 def speak_verdict(
     quote: Quote,
     math_findings: list[MathFinding],
@@ -752,6 +799,11 @@ def speak_verdict(
 ) -> VerdictSpeakResponse:
     settings = get_settings()
     events: list[TelemetryEvent] = []
+
+    if settings.bhaav_mode == "fixture" or not settings.key_configured:
+        recorded = _recorded_garage_verdict(quote, lang)
+        if recorded is not None:
+            return recorded
 
     if lang in {"en-IN", "hi-IN"}:
         script = build_verdict_script(quote, math_findings, math_status, rule_findings, lang=lang)

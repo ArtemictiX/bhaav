@@ -1,0 +1,79 @@
+{
+  "en-IN": {
+    "file": "en-IN.mp3",
+    "script": "The stated estimate total is ₹18,880. The arithmetic difference is ₹400. GST is billed without a verified GSTIN. Request a corrected bill listing each charge separately.",
+    "speaker": "dev_en_conversational",
+    "model": "bulbul:v4-flash",
+    "translate_model": null
+  },
+  "hi-IN": {
+    "file": "hi-IN.mp3",
+    "script": "इस ₹18,880 के एस्टीमेट में गणना में ₹400 का अंतर मिला है। बिना वैध GSTIN के GST लगा है। आगे बढ़ने से पहले आइटमाइज्ड ब्रेकअप और सही बिल मांग लें।",
+    "speaker": "amit_hi_conversational",
+    "model": "bulbul:v4-flash",
+    "translate_model": null
+  },
+  "od-IN": {
+    "file": "od-IN.mp3",
+    "script": "ବିବୃତି ଅନୁଯାୟୀ ମୋଟ ପରିମାଣ ₹18,880 ଅଟେ। ଅଙ୍କଗତ ପାର୍ଥକ୍ୟ ₹400। ଯାଞ୍ଚ କରାଯାଇଥିବା ଜି.ଏସ୍.ଟି.ଆଇ.ଏନ୍. ବିନା ଜି. ଏସ୍‌.ଟି. ବିଲ୍ କରାଯାଇଥାଏ। ପ୍ରତ୍ୟେକ ଚାର୍ଜ-କୁ ଅଲଗା ଅଲଗା ତାଲିକାଭୁକ୍ତ କରି ଏକ ସଂଶୋଧିତ ବିଲ୍ ପାଇଁ ଅନୁରୋଧ କରନ୍ତୁ।",
+    "speaker": "ashis_or_customer",
+    "model": "bulbul:v4-flash",
+    "translate_model": "mayura:v1"
+  },
+  "gu-IN": {
+    "file": "gu-IN.mp3",
+    "script": "કુલ અંદાજિત રકમ 18,880 રૂપિયા છે. અંકગણિતનો તફાવત 400 રૂપિયા છે. જી.એસ.ટી.આઈ.એન. ચકાસાયેલ કર્યા વિના બિલ કરવામાં આવે છે. દરેક ચાર્જને અલગથી સૂચિબદ્ધ કરેલ સુધારેલ બિલ્લની વિનંતી કરો.",
+    "speaker": "pooja_gu_conversational",
+    "model": "bulbul:v4-flash",
+    "translate_model": "mayura:v1"
+  },
+  "mr-IN": {
+    "file": "mr-IN.mp3",
+    "script": "एकूण खर्च Rs. 18,880 आहे. अंकगणितीय फरक रु. 400 आहे. सत्यापित जीएसटीआयएनशिवाय जीएसटीचे बिल दिले जाते. प्रत्येक शुल्क स्वतंत्रपणे सूचीबद्ध केलेल्या सुधारित बिलाची विनंती करा.",
+    "speaker": "ishita_mr_conversational",
+    "model": "bulbul:v4-flash",
+    "translate_model": "mayura:v1"
+  },
+  "pa-IN": {
+    "file": "pa-IN.mp3",
+    "script": "ਦੱਸਿਆ ਗਿਆ ਕੁੱਲ ਅਨੁਮਾਨ 18,880 ਰੁ. ਹੈ। ਅੰਕਗਣਿਤਿਕ ਅੰਤਰ 400 ਰੁ. ਹੈ। ਜੀ.ਐਸ.ਟੀ ਦਾ ਬਿਲ ਬਿਨਾਂ ਕਿਸੇ ਪ੍ਰਮਾਣਿਤ ਜੀ.ਐਸ.ਟੀ.ਆਈ.ਐਨ. ਦੇ ਜਾਰੀ ਕੀਤਾ ਜਾਂਦਾ ਹੈ। ਹਰੇਕ ਚਾਰਜ ਨੂੰ ਵੱਖਰੇ ਤੌਰ ਤੇ ਸ਼ੀਲਡ ਕੀਤੇ ਜਾਣ ਲਈ ਇੱਕ ਸੁਧਾਰਿਆ ਹੋਇਆ ਬਿਲ ਮੰਗੋ।",
+    "speaker": "anand_pa_conversation",
+    "model": "bulbul:v4-flash",
+    "translate_model": "mayura:v1"
+  },
+  "bn-IN": {
+    "file": "bn-IN.mp3",
+    "script": "আনুমানিক খরচ হলো 18,880 টাকা। পার্থক্য 400 টাকা। জিএসটির বিল কোনো যাচাইকৃত জিএসটিআইএন ছাড়াই করা হয়। প্রতিটি চার্জ আলাদাভাবে তালিকাভুক্ত করে সংশোধিত বিল চান।",
+    "speaker": "roopa_bn_conversational",
+    "model": "bulbul:v4-flash",
+    "translate_model": "mayura:v1"
+  },
+  "ta-IN": {
+    "file": "ta-IN.mp3",
+    "script": "18,880 ரூபாய் என்று மதிப்பிடப்பட்டுள்ளது. 400 ரூபாய் வித்தியாசம். சரிபார்க்கப்பட்ட ஜிஎஸ்டிஐஎன் இல்லாமல் ஜிஎஸ்டி பில் செய்யப்படுகிறது. ஒவ்வொரு கட்டணத்தையும் தனித்தனியாக பட்டியலிடும் திருத்தப்பட்ட பில் ஒன்றை கேளுங்கள்.",
+    "speaker": "gokul_ta_narration",
+    "model": "bulbul:v4-flash",
+    "translate_model": "mayura:v1"
+  },
+  "te-IN": {
+    "file": "te-IN.mp3",
+    "script": "18,880 రూపాయలు అని అంచనా. వ్యత్యాసం రూ. 400. ధృవీకరించబడిన జిఎస్టిఐఎన్ లేకుండా జిఎస్టి బిల్లు చేయబడుతుంది. ప్రతి ఛార్జీని వేరుగా జాబితా చేసే సరిదిద్దబడిన బిల్లును అడగండి.",
+    "speaker": "kavitha_te_conversation",
+    "model": "bulbul:v4-flash",
+    "translate_model": "mayura:v1"
+  },
+  "kn-IN": {
+    "file": "kn-IN.mp3",
+    "script": "ಅಂದಾಜು ವೆಚ್ಚ 18,880 ರೂಪಾಯಿಗಳು. ವ್ಯತ್ಯಾಸ 400 ರೂಪಾಯಿಗಳು. ಪರಿಶೀಲಿಸಿದ ಜಿಎಸ್ಟಿಐಎನ್ ಇಲ್ಲದೆ ಜಿಎಸ್ಟಿಯನ್ನು ಬಿಲ್ ಮಾಡಲಾಗುತ್ತದೆ. ಪ್ರತಿ ಶುಲ್ಕವನ್ನು ಪ್ರತ್ಯೇಕವಾಗಿ ಪಟ್ಟಿ ಮಾಡುವ ತಿದ್ದುಪಡಿ ಮಾಡಿದ ಬಿಲ್ ಅನ್ನು ಕೇಳಿ.",
+    "speaker": "chaitra_kn_conversation",
+    "model": "bulbul:v4-flash",
+    "translate_model": "mayura:v1"
+  },
+  "ml-IN": {
+    "file": "ml-IN.mp3",
+    "script": "18,880 രൂപ ആയിരിക്കും. വ്യತ್ಯಾಸ 400 രൂപയാണ്. പരിശോധിച്ച ജിഎസ്ടിഐഎൻ ഇല്ലാതെ ജിഎസ്ടി ഈടാക്കുന്നു. ഓരോ ചാർജും വെവ്വേറെ പട്ടികപ്പെടുത്തുന്ന തിരുത്തിയ ബിൽ ആവശ്യപ്പെടുക.",
+    "speaker": "anagha_ml_companion",
+    "model": "bulbul:v4-flash",
+    "translate_model": "mayura:v1"
+  }
+}

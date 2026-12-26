@@ -106,6 +106,7 @@ export default function App() {
   const [connectionAttempt, setConnectionAttempt] = useState(0)
   const [connectionError, setConnectionError] = useState<string | null>(null)
   const [activeSampleId, setActiveSampleId] = useState<string | null>(null)
+  const [sampleUnmodified, setSampleUnmodified] = useState(false)
   const [uploadedFile, setUploadedFile] = useState<File | null>(null)
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null)
   const [zoomed, setZoomed] = useState(false)
@@ -153,6 +154,11 @@ export default function App() {
   const langRef = useRef<LangCode>(lang)
 
   const isLiveMode = Boolean(health && health.mode === 'live' && health.key_configured)
+  const hasRecordedSampleAudio = !isLiveMode && activeSampleId === 'synthetic_garage' && sampleUnmodified
+  const effectiveVerdictLang: SpeechLangCode =
+    !isLiveMode && !hasRecordedSampleAudio && !['hi-IN', 'en-IN'].includes(verdictLang)
+      ? 'hi-IN'
+      : verdictLang
 
   useEffect(() => {
     langRef.current = lang
@@ -206,6 +212,7 @@ export default function App() {
       setInputErrors({})
       setAuditStale(false)
       setActiveSampleId(sample.id)
+      setSampleUnmodified(true)
       setDocSessionId((n) => n + 1)
       setUploadedFile(null)
       setPreviewSafely(resolveSampleImageUrl(sample.image_url), false)
@@ -281,6 +288,7 @@ export default function App() {
     setInputErrors({})
     setAuditStale(false)
     setActiveSampleId(null)
+    setSampleUnmodified(false)
     setDocSessionId((n) => n + 1)
     setUploadedFile(file)
     setPreviewSafely(file.type.startsWith('image/') ? URL.createObjectURL(file) : null, file.type.startsWith('image/'))
@@ -316,6 +324,7 @@ export default function App() {
 
   function handleQuoteEdited(nextQuote: Quote, source = activeSampleId) {
     invalidateVerdict()
+    setSampleUnmodified(false)
     auditAbortRef.current?.abort()
     ++auditSeqRef.current
     setAuditStale(true)
@@ -411,6 +420,7 @@ export default function App() {
 
     const blank = makeManualEmptyQuote()
     setActiveSampleId(null)
+    setSampleUnmodified(false)
     setDocSessionId((n) => n + 1)
     if (!keepAttachedPhoto) {
       setUploadedFile(null)
@@ -852,17 +862,21 @@ export default function App() {
                         enabled={isLiveMode && health.samvaad_available === true} />}
                   </div>
                   <div className="tools">
-                    <select className="lang-select" aria-label="Verdict language" value={verdictLang} onChange={e=>{invalidateVerdict();setVerdictLang(e.target.value as SpeechLangCode)}}>
-                      {SUPPORTED_LANGUAGES.map(l=><option key={l.code} disabled={!isLiveMode && !['hi-IN','en-IN'].includes(l.code)} value={l.code}>{l.name}{!isLiveMode && !['hi-IN','en-IN'].includes(l.code)?' (live only)':''}</option>)}
+                    <select className="lang-select" aria-label="Verdict language" value={effectiveVerdictLang} onChange={e=>{invalidateVerdict();setVerdictLang(e.target.value as SpeechLangCode)}}>
+                      {SUPPORTED_LANGUAGES.map(l=>{
+                        const disabled = !isLiveMode && !hasRecordedSampleAudio && !['hi-IN','en-IN'].includes(l.code)
+                        return <option key={l.code} disabled={disabled} value={l.code}>{l.name}{disabled?' (live only)':''}</option>
+                      })}
                     </select>
-                    <button className="btn" disabled={auditStale||verdictSpeaking} onClick={()=>void handleSpeakVerdict(verdictLang)}>{verdictSpeaking?'Preparing…':isLiveMode?'Listen':'Read verdict'}</button>
+                    <button className="btn" disabled={auditStale||verdictSpeaking} onClick={()=>void handleSpeakVerdict(effectiveVerdictLang)}>{verdictSpeaking?'Preparing…':(isLiveMode || hasRecordedSampleAudio)?'Listen':'Read verdict'}</button>
                   </div>
                   {verdictSpeech && (
                     <div className="verdict-audio-box">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                         <strong>{verdictSpeech.audio_base64 ? 'Spoken verdict' : 'Verdict text'} ({SUPPORTED_LANGUAGES.find(l=>l.code===verdictSpeech.lang)?.native ?? verdictSpeech.lang})</strong>
                         <span className="badge grey">
-                          {verdictSpeech.audio_base64 ? `Bulbul (${verdictSpeech.source})`
+                          {verdictSpeech.source === 'recorded_sample' ? 'Recorded Bulbul v4 Flash sample'
+                            : verdictSpeech.audio_base64 ? `Bulbul (${verdictSpeech.source})`
                             : verdictSpeech.source === 'fixture' ? 'Demo mode'
                             : verdictSpeech.lang !== verdictLang ? 'Translation unavailable. Showing English.'
                             : 'Audio unavailable. Read the verdict below.'}

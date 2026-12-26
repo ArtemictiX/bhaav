@@ -9,7 +9,7 @@
 
 The hosted demo runs in **fixture mode** (`BHAAV_MODE=fixture`, ₹0 provider spend) using synthetic samples and manual entry. Live document extraction, translation, speech, and local voice-agent rehearsal require a separately configured backend.
 
-> **Hosted vs Local Release Status:** Public staging (`https://bhaav-staging.vercel.app`) currently serves the initial 3 synthetic samples in fixture mode while awaiting backend-first rollout. Locally (ready for release), BHAAV includes all **6 synthetic samples**, **13 specialized bill sectors + universal general fallback**, **Call Practice**, the **BHAAV Sahaayak** question library & loopback-only Voice Agent adapter, and **10-language live-verified verdict audio**.
+> **Hosted vs Local Release Status:** Public staging (`https://bhaav-staging.vercel.app` + `https://bhaav-api-m2f3.onrender.com`) runs in **fixture mode** (`BHAAV_MODE=fixture`, ₹0 provider spend) serving all **6 synthetic samples**, **13 specialized sectors + general fallback**, **Call Practice**, the **BHAAV Sahaayak** question library, the read-only **Cowork MCP** endpoint (`/api/mcp`), and **pre-recorded live Bulbul v4 Flash verdict audio in all 10 Indian languages (+ English)** for the unmodified synthetic garage sample. Live OCR uploads, live translation on custom text, and loopback-only **BHAAV Sahaayak** live voice sessions require a separately configured local backend.
 
 ### Universal Bill Coverage (6 Synthetic Samples + 13 Sectors + General Fallback)
 
