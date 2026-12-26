@@ -53,7 +53,25 @@ flowchart LR
     M --> V["Spoken Verdict & Rehearsal\nSaaras v4 STT + Prism Meters + Bulbul v4 Flash"]
 ```
 
-## Sarvam AI Products Used (8 Integrated + Read-Only Cowork MCP Connector)
+## Sarvam integration evidence
+
+| Product | Implemented path | Fixture behavior | Live evidence | Submitted | Credited |
+|---|---|---|---|---|---|
+| Document AI | Extract | Bundled ledgers | Eight paired cropped tables | ? | ? |
+| Prism | Visual checks and row decisions | Saved decisions or abstention | Synthetic checks | ? | ? |
+| 105B | Questions and rehearsal | Templates | Synthetic rehearsal | ? | ? |
+| Mayura | Verdict translation | Recorded sample or fallback | Nine translated languages | ? | ? |
+| Bulbul | Verdict speech | Exact garage recordings | Ten Indian languages and English | ? | ? |
+| Saaras | Transcription | Manual entry | Hindi and mixed speech sample | ? | ? |
+| Voice Agents | Sahaayak | Practice questions | Local EN, HI and Hinglish pilot | ? | ? |
+| Dictate | Line entry | Text parser | Audio pending | ? | ? |
+| Cowork | [MCP](COWORK.md) | Read-only tools | Hosted endpoint reported, Cowork session unverified | ? | ? |
+| Token Factory | [Compare suggestions](backend/app/sarvam/token_factory.py) | Shared words only | Mocked, embeddings pending | ? | ? |
+| Content Studio | [Self-voice](backend/app/sarvam/content_studio.py) | Script preview only | Mocked, pilot blocked | ? | ? |
+
+Each “?” means no product-specific submission receipt or credit record verified here. These 11 rows describe engineering coverage. Hosted availability depends on the deployed backend. Historical live checks do not establish accuracy on complete phone photographs.
+
+### Integration details
 
 | Official Product | Model(s) | Load-Bearing Role | Source |
 | :--- | :--- | :--- | :--- |
@@ -66,6 +84,8 @@ flowchart LR
 | **Dictate** | `client.dictate.transcribe` (`codemix`, billing vocabulary) | Spoken line-item entry into the editable ledger (filler removal + digit normalization + deterministic clause parser with explicit user confirmation; unit-tested offline, live audio requires Live mode) | [dictate.py](backend/app/sarvam/dictate.py) |
 | **Sarvam Voice Agents** *(local pilot)* | `sarvam-conv-ai-sdk` (`BHAAV Sahaayak`, committed v1) | Loopback-only, SQLite-bounded bilingual (`EN`/`HI`/`Hinglish`) billing practice voice agent with closed reply-gating and interruption recovery; fixture question library works offline with no key (disabled on public hosting) | [samvaad.py](backend/app/sarvam/samvaad.py), [VOICE_AGENT.md](VOICE_AGENT.md) |
 | **Cowork MCP Connector** *(read-only)* | Streamable HTTP JSON-RPC 2.0 (`POST /api/mcp`) | Zero-auth, stateless, read-only MCP tools (`bhaav_audit_quote`, `bhaav_compare_bills`, `bhaav_billing_phrases`) with explicit `readOnlyHint: true` safety annotations — 100% deterministic, zero paid API spend | [mcp_server.py](backend/app/mcp_server.py) |
+
+Compare offers optional cross-language suggestions. Select only non-sensitive descriptions. Suggestions never change totals, work orders or savings. In Review, Content Studio previews the disclosed verdict. The local pilot requires a fresh self-recording, playback and explicit consent for that take and script. Sarvam may transcribe and retain reference audio under the applicable plan. Public recording and dubbing stay disabled.
 
 ## 10 Indian Languages (+ English) Supported
 
@@ -129,11 +149,9 @@ uv run uvicorn app.main:app --port 8000
 ```
 Runs in **`BHAAV_MODE=fixture`** (₹0 provider spend) with six synthetic samples covering garage work, deposit settlement, painting, hospital billing, imports and exports. The comparison tool includes a garage example and supports manual pairs.
 
-### 2. Per-Product Live Smoke Test (requires `SARVAM_API_KEY` + `BHAAV_MODE=live` in `backend/.env`)
-```powershell
-cd backend
-uv run python scripts/smoke_test.py --layer all
-```
+### 2. Live smoke tests
+
+Stay in fixture mode for local acceptance. Paid tests require separate approval and a verified spend limit. Avoid blanket smoke runs while direct SDK calls can bypass the CLI call counter. See [staging checks](STAGING.md).
 
 ### 3. Frontend
 ```powershell

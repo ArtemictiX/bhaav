@@ -1,5 +1,27 @@
 # BHAAV staging
 
+## Release evidence
+
+| Product | Implemented path | Fixture behavior | Live evidence | Submitted | Credited |
+|---|---|---|---|---|---|
+| Document AI | Extract | Bundled ledgers | Eight paired cropped tables | ? | ? |
+| Prism | Visual checks and row decisions | Saved decisions or abstention | Synthetic checks | ? | ? |
+| 105B | Questions and rehearsal | Templates | Synthetic rehearsal | ? | ? |
+| Mayura | Verdict translation | Recorded sample or fallback | Nine translated languages | ? | ? |
+| Bulbul | Verdict speech | Exact garage recordings | Ten Indian languages and English | ? | ? |
+| Saaras | Transcription | Manual entry | Hindi and mixed speech sample | ? | ? |
+| Voice Agents | Sahaayak | Practice questions | Local EN, HI and Hinglish pilot | ? | ? |
+| Dictate | Line entry | Text parser | Audio pending | ? | ? |
+| Cowork | [MCP](COWORK.md) | Read-only tools | Hosted endpoint reported, Cowork session unverified | ? | ? |
+| Token Factory | [Compare suggestions](backend/app/sarvam/token_factory.py) | Shared words only | Mocked, embeddings pending | ? | ? |
+| Content Studio | [Self-voice](backend/app/sarvam/content_studio.py) | Script preview only | Mocked, pilot blocked | ? | ? |
+
+Each “?” means no product-specific submission receipt or credit record verified here. These 11 rows describe engineering coverage. Hosted availability depends on the deployed backend. Historical live checks do not establish accuracy on complete phone photographs.
+
+Keep `BHAAV_MODE=fixture`, `MAX_DAILY_PROVIDER_CALLS=0`, `CONTENT_STUDIO_ENABLED=false` and provider keys absent. Check `/api/health` for `dictate_available`, `token_factory_available`, `content_studio_available` and `content_studio_live=false`. Missing flags hide new controls. A positive reserve must be acknowledged in the budget response. Never retry without the requested reserve.
+
+Verify the Compare demo explains shared words and leaves arithmetic unchanged. Review must show a script with no recording controls. A direct family-voice request must return 503 before reading audio. Use [COWORK.md](COWORK.md) for connector checks. Hold live pilots until per-submission accounting, decoded audio validation and exact script consent pass independent review.
+
 Start with the six synthetic samples (`garage`, `landlord`, `contractor`, `hospital`, `import`, `export`). Deployment and paid verification are separate decisions. Keep the API key absent throughout fixture staging.
 
 ## Before connecting hosts
