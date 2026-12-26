@@ -96,4 +96,44 @@ const convertedDiscount = {
 }
 assert.equal(moneyMod.isAmbiguousNegativeItem(convertedDiscount.line_items[1]), false)
 assert.equal(moneyMod.hasAmbiguousNegativeQuote(convertedDiscount), false)
+const testSignal = new AbortController().signal
+let posted
+let reply = {}
+globalThis.fetch = async (_, init) => {
+  posted = init
+  return { ok: true, json: async () => reply }
+}
+for (const reserve of [undefined, '0.00']) {
+  await api.previewBudget({}, '500', [], testSignal, reserve)
+  assert.equal('reserve' in JSON.parse(posted.body), false)
+}
+await assert.rejects(api.previewBudget({}, '500', [], testSignal, '50'), /confirm your reserve/)
+reply = { reserve: '50.00', spendable: '450.00' }
+assert.equal((await api.previewBudget({}, '500', [], testSignal, '50')).spendable, '450.00')
+await assert.rejects(api.previewBudget({}, '500', [], testSignal, '60'), /confirm your reserve/)
+for (const send of [api.suggestMatches, api.familyVoice]) {
+  await send({}, testSignal)
+  assert.equal(posted.cache, 'no-store')
+  assert.equal(posted.redirect, 'error')
+}
+console.log('PASS legacy reserve and private POST handling')
+const sampleSource = stripTypeScriptTypes(readFileSync('src/components/sampleReply.ts', 'utf8'))
+const { sampleReplies, source: reference } = await import('data:text/javascript;base64,' +
+  Buffer.from(sampleSource + '\nexport { source }').toString('base64'))
+const composer = {
+  opener: { en: 'Hi, thanks for sharing the estimate. Could you clarify the following?' },
+  closer: { en: 'Please send the updated breakdown for review. Thank you!' },
+  points: reference.map(([id,en]) => ({id,en})),
+}
+const figures = text => (text.match(/₹[\d,]+(?:\.\d+)?/g) ?? []).map(s => s.replaceAll(',','').replace(/\.00$/,''))
+for (const row of composer.points) {
+  const render = sampleReplies(composer,[row])
+  for (const lang of ['bn','ta','te','mr','gu','kn','ml','pa','od']) {
+    assert.deepEqual(figures(render(lang+'-IN')), figures(row.en))
+  }
+}
+assert.equal(sampleReplies(composer, []), null)
+composer.points[0].en += ' changed'
+assert.equal(sampleReplies(composer, composer.points), null)
+console.log('PASS 54 regional sample points, exact rupees and invalidation')
 console.log('PASS hosted origin guard, stalled response bodies, cancellation, single submission, error handling and negative-amount guard')

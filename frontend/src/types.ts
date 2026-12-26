@@ -60,6 +60,9 @@ export interface HealthResponse {
   universal_bills?: boolean
   budget_preview?: boolean
   dictate_available?: boolean
+  token_factory_available?: boolean
+  content_studio_available?: boolean
+  content_studio_live?: boolean
   samvaad_available?: boolean
   mode: 'fixture' | 'live'
   key_configured: boolean
@@ -86,6 +89,30 @@ export interface LineItem {
   readable: boolean
   confidence?: number | null
   bbox_norm?: number[] | null
+}
+
+export type MatchRow = Pick<LineItem, 'id' | 'description' | 'quantity' | 'unit'>
+export interface MatchResponse {
+  revision: string
+  source: 'fixture' | 'live' | 'abstain'
+  matches: { estimate_row_id: string; final_row_id: string; ambiguous: boolean }[]
+  skipped_row_ids: string[]
+}
+export interface VoicePreview {
+  lang: SpeechLangCode
+  requested_lang: SpeechLangCode
+  script: string
+  script_sha256: string
+  challenge_id?: string | null
+  live_enabled: boolean
+  privacy_notice: string
+}
+export interface FamilyAudio {
+  lang: LangCode
+  script: string
+  audio_base64: string
+  audio_mime: 'audio/mpeg'
+  source: 'live'
 }
 
 export interface TaxLine {

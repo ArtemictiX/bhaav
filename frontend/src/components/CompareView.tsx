@@ -1,4 +1,5 @@
 import { EditableLineItemTable } from './EditableLineItemTable'
+import { MatchSuggestions } from './MatchSuggestions'
 import { CopyNote, type SavedEstimate } from './ServicePlan'
 import { money } from '../navigation'
 import { useEffect, useRef, useState } from 'react'
@@ -7,6 +8,7 @@ import type { CompareResult, CompareSample, Quote } from '../types'
 import { hasAmbiguousNegativeQuote, validateAndNormalizeQuote } from '../utils/money'
 
 interface Props {
+  suggestEnabled?: boolean
   isLiveMode: boolean
   universal?: boolean
   saved?: SavedEstimate
@@ -21,7 +23,7 @@ function isPositiveDecimal(val: string | null | undefined): boolean {
   return /[1-9]/.test(cleaned)
 }
 
-export function CompareView({ isLiveMode, current, universal, saved, onUseSnapshot }: Props) {
+export function CompareView({ isLiveMode, suggestEnabled, current, universal, saved, onUseSnapshot }: Props) {
   const [reference, setReference] = useState<SavedEstimate>()
   const [visit, setVisit] = useState(false)
   const [checkedTime, setCheckedTime] = useState<'unknown' | 'late' | 'on-time'>('unknown')
@@ -281,6 +283,9 @@ export function CompareView({ isLiveMode, current, universal, saved, onUseSnapsh
       </section>}
 
 
+      {suggestEnabled && result && estimate && finalBill && !busy && !checking && !loading &&
+        <MatchSuggestions key={JSON.stringify([estimate, finalBill, isLiveMode])}
+          estimate={estimate} finalBill={finalBill} live={isLiveMode} />}
       {result && (
         <div className="changes">
           <div className="card-header">

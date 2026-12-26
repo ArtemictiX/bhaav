@@ -4,6 +4,7 @@ import type {
   CompareResult,
   CompareSample,
   HealthResponse,
+  MatchRow, MatchResponse, VoicePreview, FamilyAudio,
   LangCode,
   Quote,
   RehearseMessage,
@@ -125,6 +126,28 @@ export async function fetchHealth(signal?: AbortSignal): Promise<HealthResponse>
   return requestJson('/api/health', { signal }, TIMEOUT_STARTUP_MS)
 }
 
+function privatePost<T>(path: string, data: unknown, signal: AbortSignal) {
+  return requestJson<T>(path, {
+    method: 'POST', signal, cache: 'no-store', redirect: 'error',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+  }, TIMEOUT_AUDIO_MS)
+}
+
+export function suggestMatches(data: { revision: string; estimate_rows: MatchRow[]; final_rows: MatchRow[] }, signal: AbortSignal) {
+  return privatePost<MatchResponse>('/api/compare/suggest-matches', data, signal)
+}
+
+export function previewScript(quote: Quote, lang: SpeechLangCode, signal: AbortSignal) {
+  return privatePost<VoicePreview>('/api/content-studio/preview-script', { quote, lang }, signal)
+}
+
+export function familyVoice(data: {
+  quote: Quote; lang: LangCode; consent_own_voice: true; consent_statement_sha256: string
+  challenge_id: string; audio_mime: 'audio/wav'; audio_base64: string
+}, signal: AbortSignal) {
+  return privatePost<FamilyAudio>('/api/content-studio/family-voice', data, signal)
+}
+
 export type PracticeLanguage = 'English' | 'Hindi' | 'Hinglish'
 export interface QuestionBook {
   intro: string
@@ -205,6 +228,10 @@ export interface ServiceNote {
 export type BudgetPreview = Record<'baseline'|'selected'|'projected'|'shortfall'|'headroom'|'message', string> & {
   reserve?: string
   spendable?: string
+  funding_gap?: string
+  monthly_3?: string
+  monthly_6?: string
+  monthly_12?: string
 }
 
 export function previewBudget(
@@ -219,6 +246,13 @@ export function previewBudget(
   return requestJson<BudgetPreview>('/api/budget-preview', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body), signal,
+  }).then(plan => {
+    // A legacy host may silently discard an unknown reserve field.
+    const canonical = (v: string) => v.replace(/^0+(?=\d)/, '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')
+    if (body.reserve && (!plan.reserve || !plan.spendable || canonical(plan.reserve) !== canonical(reserve!))) {
+      throw new Error('This server could not confirm your reserve. Budget results are hidden.')
+    }
+    return plan
   })
 }
 

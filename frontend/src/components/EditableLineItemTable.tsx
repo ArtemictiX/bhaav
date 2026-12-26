@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { dictateItemsApi, type DictateItemsResponse } from '../api'
+import { useState } from 'react'
+import { DictateDraft } from './DictateDraft'
 import { BILL_TYPES, type LineItem, type Quote, type RowFlag, type TaxLine, type TelemetryEvent, type VendorType } from '../types'
 import { isAmbiguousNegativeItem, isNegativeNumeric, normalizeNumericInput } from '../utils/money'
 import { FlagBadge } from './FlagBadge'
@@ -45,109 +45,20 @@ export function EditableLineItemTable({
 }: Props) {
   const prefix=onRehearseRow?'':'compare-'
   const flagMap = new Map(rowFlags.map((f) => [f.row_id, f]))
-  const [dictateText, setDictateText] = useState('Clutch cable 1,200, engine oil 1,850, misc consumables 600')
-  const [dictateDraft, setDictateDraft] = useState<DictateItemsResponse | null>(null)
-  const [dictateBusy, setDictateBusy] = useState(false)
-  const [dictateErr, setDictateErr] = useState('')
-  const [recording, setRecording] = useState(false)
-  const recorderRef = useRef<MediaRecorder | null>(null)
-  const chunksRef = useRef<Blob[]>([])
-  const dictateAbortRef = useRef<AbortController | null>(null)
-
-  useEffect(() => () => {
-    dictateAbortRef.current?.abort()
-    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
-      recorderRef.current.stop()
+  const [undo, setUndo] = useState<{ before: Quote; after: Quote }>()
+  function addDraft(rows: { description: string; amount: string }[]) {
+    const items = [...quote.line_items]
+    if (items.length === 1 && !items[0].description.trim() && items[0].amount === null &&
+      !items[0].rate && !items[0].unit && !items[0].raw_text && !items[0].bbox_norm &&
+      (!items[0].quantity || items[0].quantity === '1')) items.pop()
+    for (const row of rows) {
+      items.push({ ...row, id: nextRowId(items), quantity: '1', unit: null, rate: null,
+        item_type: 'other', raw_text: null, readable: true })
     }
-  }, [])
-
-  async function runDictate(opts: { file?: Blob; sampleText?: string }) {
-    dictateAbortRef.current?.abort()
-    const controller = new AbortController()
-    dictateAbortRef.current = controller
-    setDictateBusy(true)
-    setDictateErr('')
-    setDictateDraft(null)
-    try {
-      const res = await dictateItemsApi(opts, controller.signal)
-      if (!controller.signal.aborted) {
-        setDictateDraft(res)
-        if (res.telemetry.length && onTelemetry) onTelemetry(res.telemetry)
-        if (!res.items.length) setDictateErr('No line items detected. Enter or edit the spoken text and try again.')
-      }
-    } catch (err: unknown) {
-      if (!controller.signal.aborted) {
-        setDictateErr(err instanceof Error ? err.message : 'Could not parse dictated items.')
-      }
-    } finally {
-      if (!controller.signal.aborted) setDictateBusy(false)
-    }
+    const after = { ...quote, line_items: items }
+    setUndo({ before: quote, after })
+    onQuoteChange(after)
   }
-
-  async function toggleRecord() {
-    if (recording) {
-      recorderRef.current?.stop()
-      setRecording(false)
-      return
-    }
-    setDictateErr('')
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      setDictateErr('Microphone recording is unavailable in this browser. Type items below instead.')
-      return
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      const mr = new MediaRecorder(stream)
-      chunksRef.current = []
-      mr.ondataavailable = (ev) => { if (ev.data.size > 0) chunksRef.current.push(ev.data) }
-      mr.onstop = () => {
-        stream.getTracks().forEach((t) => t.stop())
-        const blob = new Blob(chunksRef.current, { type: mr.mimeType || 'audio/webm' })
-        if (blob.size > 0) void runDictate({ file: blob })
-      }
-      recorderRef.current = mr
-      mr.start()
-      setRecording(true)
-      window.setTimeout(() => {
-        if (mr.state === 'recording') {
-          mr.stop()
-          setRecording(false)
-        }
-      }, 25000)
-    } catch {
-      setDictateErr('Microphone access was denied. Enter items manually or test spoken text below.')
-    }
-  }
-
-  function applyDictatedRows() {
-    if (!dictateDraft?.items.length) return
-    let nextItems = [...quote.line_items]
-    // Drop a single untouched blank placeholder row before appending dictated rows.
-    if (
-      nextItems.length === 1 &&
-      !nextItems[0].description.trim() &&
-      nextItems[0].amount === null
-    ) {
-      nextItems = []
-    }
-    for (const d of dictateDraft.items) {
-      nextItems.push({
-        id: nextRowId(nextItems),
-        description: d.description,
-        quantity: '1',
-        unit: null,
-        rate: null,
-        amount: d.amount,
-        item_type: 'other',
-        raw_text: d.raw_clause || null,
-        readable: !d.needs_review && Boolean(d.description.trim()) && d.amount !== null,
-      })
-    }
-    onQuoteChange({ ...quote, line_items: nextItems })
-    setDictateDraft(null)
-    setDictateErr('')
-  }
-
   function hasValidAmount(raw: string | null | undefined): boolean {
     if (!raw || !raw.trim()) return false
     const checked = normalizeNumericInput(raw)
@@ -256,65 +167,15 @@ export function EditableLineItemTable({
         {['hospital','lab','pharmacy'].includes(detected ?? quote.vendor_type) && <small>Enter charges only. Omit names, diagnoses, patient IDs and policy numbers.</small>}
         {['import', 'export'].includes(detected ?? quote.vendor_type) && <small>Use INR only. Keep other currencies separate and omit shipment IDs.</small>}
       </div>
-      {dictateAvailable && onRehearseRow && (
-        <details className="dictate-box">
-          <summary>Dictate line items (Sarvam Dictate)</summary>
-          <p className="card-sub">
-            {isLiveMode
-              ? 'Speak up to 25 seconds of line items (e.g. "Clutch cable 1,200, engine oil 1,850"). Review parsed rows before adding.'
-              : 'Demo mode parses spoken-style text deterministically into draft rows (live microphone dictation runs in Live Sarvam mode).'}
-          </p>
-          <div className="dictate-controls">
-            {isLiveMode && (
-              <button type="button" className="btn btn-sm" disabled={dictateBusy} onClick={() => void toggleRecord()}>
-                {recording ? 'Stop recording' : 'Record items (≤25s)'}
-              </button>
-            )}
-            <input
-              type="text"
-              aria-label="Spoken line items text"
-              className="cell-input dictate-input"
-              maxLength={600}
-              value={dictateText}
-              onChange={(e) => { setDictateText(e.target.value); setDictateErr('') }}
-            />
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={dictateBusy || !dictateText.trim()}
-              onClick={() => void runDictate({ sampleText: dictateText })}
-            >
-              {dictateBusy ? 'Parsing…' : 'Parse spoken items'}
-            </button>
-          </div>
-          {dictateErr && <p className="banner amber" role="alert">{dictateErr}</p>}
-          {dictateDraft && dictateDraft.items.length > 0 && (
-            <div className="dictate-preview" role="status">
-              <div className="dictate-preview-head">
-                <strong>Parsed {dictateDraft.items.length} draft row(s)</strong>
-                <span className="badge grey">Sarvam Dictate ({dictateDraft.source})</span>
-              </div>
-              <ul className="dictate-list">
-                {dictateDraft.items.map((item, idx) => (
-                  <li key={idx}>
-                    <span>{item.description || '(missing name)'}</span>
-                    <strong>{item.amount ? `₹${item.amount}` : 'Check amount'}</strong>
-                    {item.needs_review && <span className="badge amber">Needs review</span>}
-                  </li>
-                ))}
-              </ul>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
-                <button type="button" className="btn btn-primary btn-sm" onClick={applyDictatedRows}>
-                  Add {dictateDraft.items.length} row(s) to ledger
-                </button>
-                <button type="button" className="btn btn-sm" onClick={() => setDictateDraft(null)}>
-                  Cancel
-                </button>
-              </div>
-            </div>
-          )}
-        </details>
-      )}
+      {dictateAvailable && onRehearseRow && <>
+        <DictateDraft key={JSON.stringify(quote)} items={quote.line_items} live={!!isLiveMode}
+          onConfirm={addDraft} onTelemetry={onTelemetry} />
+        {undo && quote === undo.after && <div className="tools" role="status">Added to this bill.
+          <button type="button" className="btn" onClick={() => { onQuoteChange(undo.before); setUndo(undefined) }}>
+            Undo last batch
+          </button>
+        </div>}
+      </>}
       <div className="table-wrap">
         <table className="ledger-table responsive-ledger">
           <thead>

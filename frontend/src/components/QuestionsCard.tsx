@@ -1,4 +1,5 @@
 import { Success } from '../Notebook'
+import { sampleReplies } from './sampleReply'
 import { useEffect, useRef, useState } from 'react'
 import { translateDraftApi } from '../api'
 import {
@@ -12,6 +13,7 @@ import {
 } from '../types'
 
 interface Props {
+  garageExample?: boolean
   questions: Question[]
   whatsappDrafts: Record<string, string>
   whatsappComposer?: WhatsAppComposer | null
@@ -27,6 +29,7 @@ interface Props {
 const REGIONAL_LANGUAGES = SUPPORTED_LANGUAGES.filter((l) => l.code !== 'en-IN' && l.code !== 'hi-IN')
 
 export function QuestionsCard({
+  garageExample = false,
   questions,
   whatsappDrafts,
   whatsappComposer,
@@ -88,11 +91,14 @@ export function QuestionsCard({
   }
   useEffect(() => () => translateAbortRef.current?.abort(), [baseEnWa])
 
+  const example = !isLiveMode && garageExample && !stale && whatsappComposer
+    ? sampleReplies(whatsappComposer, selected) : null
+  if (!isLiveMode && !example && regionalLang) setRegionalLang('')
   const activeRegional =
     regionalLang && translatedDraft && translatedDraft.lang === regionalLang && translatedDraft.sourceEn === baseEnWa
       ? translatedDraft
       : null
-  const generated = regionalLang ? activeRegional?.text ?? '' : baseWa
+  const generated = regionalLang ? (isLiveMode ? activeRegional?.text ?? '' : example?.(regionalLang) ?? '') : baseWa
   const editKey=regionalLang||waLang
   const [edits,setEdits] = useState<Record<string,{base:string,text:string}>>({})
   const edited = edits[editKey]
@@ -102,7 +108,7 @@ export function QuestionsCard({
     translateAbortRef.current?.abort()
     setRegionalLang(next)
     setTranslateErr(null)
-    if (!next || !baseEnWa) {
+    if (!isLiveMode || !next || !baseEnWa) {
       setTranslatedDraft(null)
       setTranslating(false)
       return
@@ -251,10 +257,10 @@ export function QuestionsCard({
               id="wa-regional-select"
               className="lang-select"
               value={regionalLang}
-              disabled={!isLiveMode || stale || translating || !baseEnWa}
+              disabled={(!isLiveMode && !example) || stale || translating || !baseEnWa}
               onChange={(e) => void handleRegionalChange(e.target.value as SpeechLangCode | '')}
             >
-              <option value="">{isLiveMode ? 'Select language (9 more)…' : '9 more Indian languages (Live mode)…'}</option>
+              <option value="">{isLiveMode || example ? 'Select language (9 more)…' : 'Live translation unavailable'}</option>
               {REGIONAL_LANGUAGES.map((opt) => (
                 <option key={opt.code} value={opt.code}>
                   {opt.native} ({opt.name})
@@ -262,6 +268,7 @@ export function QuestionsCard({
               ))}
             </select>
             {translating && <span className="card-sub">Translating…</span>}
+            {example && <span className="card-sub">Sample replies for this garage estimate. Changes to the bill turn them off.</span>}
             {activeRegional && activeRegional.source === 'fixture' && (
               <span className="card-sub">Live Sarvam Translate converts this draft to {REGIONAL_LANGUAGES.find((l) => l.code === activeRegional.lang)?.name}.</span>
             )}

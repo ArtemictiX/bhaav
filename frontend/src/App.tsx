@@ -5,6 +5,7 @@ import { Header } from './Notebook'
 import { go, money, usePage } from './navigation'
 import './notebook.css'
 import { CompareView } from './components/CompareView'
+import { FamilyVoicePanel } from './components/FamilyVoicePanel'
 import { EditableLineItemTable } from './components/EditableLineItemTable'
 import { FindingsPanel } from './components/FindingsPanel'
 import { OutcomeTracker } from './components/OutcomeTracker'
@@ -657,6 +658,7 @@ export default function App() {
       <Header page={page} resume={!!quote}/>
       <main id="paper" tabIndex={-1}>
         {shownPair && <div hidden={page!=='compare'}><CompareView key={comparisonVersion} isLiveMode={isLiveMode} universal={health?.universal_bills}
+          suggestEnabled={page==='compare' && health?.token_factory_available === true}
             saved={savedEstimate} onUseSnapshot={setUsingSnapshot}
             current={!auditStale && !activeSampleId && quote?.line_items.length ? quote : undefined}/></div>}
         {page==='outcomes' && <OutcomeTracker vendorType={sector} practiceNote={practiceNote}/>}
@@ -871,6 +873,10 @@ export default function App() {
                     </select>
                     <button className="btn" disabled={auditStale||verdictSpeaking} onClick={()=>void handleSpeakVerdict(effectiveVerdictLang)}>{verdictSpeaking?'Preparing…':(isLiveMode || hasRecordedSampleAudio)?'Listen':'Read verdict'}</button>
                   </div>
+                  {page==='review' && !auditStale && normalizedQuoteState && health?.content_studio_available &&
+                    <FamilyVoicePanel key={JSON.stringify([docSessionId, normalizedQuoteState.normalized, effectiveVerdictLang, health.content_studio_live])}
+                      quote={normalizedQuoteState.normalized} lang={effectiveVerdictLang}
+                      live={isLiveMode && health.content_studio_live === true} />}
                   {verdictSpeech && (
                     <div className="verdict-audio-box">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -1060,6 +1066,7 @@ export default function App() {
                   <div hidden={page!=='reply'}>
                     <QuestionsCard
                       key={docSessionId}
+                      garageExample={hasRecordedSampleAudio}
                       isLiveMode={isLiveMode}
                       onTelemetry={evts=>setTelemetry(prev=>[...prev.slice(-8),...evts])}
                       questions={audit.questions}

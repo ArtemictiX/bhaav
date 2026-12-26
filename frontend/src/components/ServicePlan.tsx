@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { previewBudget, serviceNoteApi, type BudgetPreview, type ServiceNote } from '../api'
 import { money } from '../navigation'
 import { normalizeNumericInput } from '../utils/money'
-import type { Quote } from '../types'
+import { SUPPORTED_LANGUAGES, type Quote, type SpeechLangCode } from '../types'
 import './ServicePlan.css'
 
 export interface SavedEstimate {
@@ -32,11 +32,28 @@ export function CopyNote({ text }: { text: string }) {
   </div>
 }
 
+// Local templates keep personal goals out of translation requests and vendor drafts.
+const goalText: Record<SpeechLangCode, (gap: string, monthly: string, months: string) => string> = {
+  'en-IN': (g,m,n) => `You need ${g} more. Set aside ${m} per month for ${n} months.`,
+  'hi-IN': (g,m,n) => `अभी ${g} और चाहिए। ${n} महीने तक हर महीने ${m} अलग रखें।`,
+  'bn-IN': (g,m,n) => `আরও ${g} দরকার। ${n} মাস ধরে প্রতি মাসে ${m} আলাদা করে রাখুন।`,
+  'ta-IN': (g,m,n) => `இன்னும் ${g} தேவை. ${n} மாதங்களுக்கு ஒவ்வொரு மாதமும் ${m} ஒதுக்கி வையுங்கள்.`,
+  'te-IN': (g,m,n) => `ఇంకా ${g} కావాలి. ${n} నెలల పాటు ప్రతి నెలా ${m} పక్కన పెట్టండి.`,
+  'mr-IN': (g,m,n) => `आणखी ${g} हवे आहेत. ${n} महिने दर महिन्याला ${m} बाजूला ठेवा.`,
+  'gu-IN': (g,m,n) => `હજુ ${g} જોઈએ છે. ${n} મહિના સુધી દર મહિને ${m} અલગ રાખો.`,
+  'kn-IN': (g,m,n) => `ಇನ್ನೂ ${g} ಬೇಕು. ${n} ತಿಂಗಳವರೆಗೆ ಪ್ರತಿ ತಿಂಗಳು ${m} ತೆಗೆದಿಡಿ.`,
+  'ml-IN': (g,m,n) => `ഇനിയും ${g} വേണം. ${n} മാസം ഓരോ മാസവും ${m} മാറ്റിവയ്ക്കുക.`,
+  'pa-IN': (g,m,n) => `ਹੋਰ ${g} ਦੀ ਲੋੜ ਹੈ। ${n} ਮਹੀਨਿਆਂ ਲਈ ਹਰ ਮਹੀਨੇ ${m} ਵੱਖਰੇ ਰੱਖੋ।`,
+  'od-IN': (g,m,n) => `ଆଉ ${g} ଦରକାର। ${n} ମାସ ପାଇଁ ପ୍ରତି ମାସରେ ${m} ଅଲଗା ରଖନ୍ତୁ।`,
+}
+
 function BudgetCheck({ quote, sector }: {quote: Quote, sector: string}) {
+  const [language, setLanguage] = useState<SpeechLangCode>('en-IN')
   const [target, setTarget] = useState('')
   const [reserve, setReserve] = useState('')
   const [chosen, setChosen] = useState<string[]>([])
   const [plan, setPlan] = useState<BudgetPreview>()
+  const [period, setPeriod] = useState<'monthly_3'|'monthly_6'|'monthly_12'>('monthly_3')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const pending = useRef<AbortController | null>(null)
@@ -102,7 +119,9 @@ function BudgetCheck({ quote, sector }: {quote: Quote, sector: string}) {
     {plan && <>
       <div role="status">
         {plan.reserve && /[1-9]/.test(plan.reserve) && plan.spendable && (
-          <p>Spendable cap <strong>{money(plan.spendable)}</strong> (keeping {money(plan.reserve)} aside).</p>
+          <p>{!/[1-9]/.test(plan.spendable) && plan.funding_gap && plan.funding_gap !== plan.baseline
+            ? <>Your reserve of {money(plan.reserve)} exceeds your budget. You have <strong>{money(plan.spendable)}</strong> available for this bill.</>
+            : <>Spendable cap <strong>{money(plan.spendable)}</strong> (keeping {money(plan.reserve)} aside).</>}</p>
         )}
         <p>Estimate {money(plan.baseline)}{chosen.length > 0 && <> less {money(plan.selected)} in selected charges</>}.{' '}
           <strong>{money(plan.projected)}</strong> is {/[1-9]/.test(plan.shortfall)
@@ -110,6 +129,25 @@ function BudgetCheck({ quote, sector }: {quote: Quote, sector: string}) {
               ? money(plan.headroom) + ' under budget' : 'exactly on budget'}.</p>
         {chosen.length > 0 && <p>This assumes the selected work is optional and other charges and taxes stay the same. Ask for a revised quote before deciding.</p>}
       </div>
+      {plan.funding_gap && /[1-9]/.test(plan.funding_gap) && plan[period] &&
+        !['hospital','lab','pharmacy','landlord'].includes(sector) &&
+        <details className="bill-goal">
+          <summary>Plan for the full quote</summary>
+          <p>If the work can wait, plan for every charge and keep your reserve intact. Recheck the price before booking.</p>
+          <label>Time to set money aside
+            <select value={period} onChange={e => setPeriod(e.target.value as typeof period)}>
+              <option value="monthly_3">3 months</option>
+              <option value="monthly_6">6 months</option>
+              <option value="monthly_12">12 months</option>
+            </select>
+          </label>
+          <label>Plan language
+            <select value={language} onChange={e => setLanguage(e.target.value as SpeechLangCode)}>
+              {SUPPORTED_LANGUAGES.map(l => <option key={l.code} value={l.code}>{l.native}</option>)}
+            </select>
+          </label>
+          <p role="status" lang={language}>{goalText[language](money(plan.funding_gap), money(plan[period]), period.split('_')[1])}</p>
+        </details>}
       <CopyNote key={plan.message} text={plan.message}/>
     </>}
   </details>
