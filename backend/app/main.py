@@ -12,8 +12,8 @@ from starlette.concurrency import run_in_threadpool
 from app.config import get_settings
 from app.mcp_server import router as mcp_router
 from app.sectors import SECTORS, resolve_sector
-from app.diff_engine import compare_quotes, prepare_service_note
-from app.schemas import ServiceRequest
+from app.diff_engine import budget_preview, compare_quotes, prepare_service_note
+from app.schemas import BudgetPreviewRequest, ServiceRequest
 from app.india_rules import audit_india_rules
 from app.math_engine import audit_math, audit_totals, build_verdict_text
 from app.ratelimit import check_and_increment_upload, live_concurrency_guard
@@ -276,6 +276,7 @@ def health() -> dict[str, object]:
         "call_practice": True,
         "sahaayak": True,
         "universal_bills": True,
+        "budget_preview": True,
         "mcp_available": True,
         "samvaad_available": voice_available(settings),
         "languages_count": len(SUPPORTED_LANGUAGES),
@@ -434,6 +435,14 @@ async def analyze_endpoint(
 
 
 # --- Upgrade B: Estimate vs Final Bill Compare ---
+
+@app.post("/api/budget-preview")
+def preview_budget(req: BudgetPreviewRequest) -> dict[str, str]:
+    try:
+        return budget_preview(req)
+    except ValueError as exc:
+        raise HTTPException(422, detail=str(exc)) from exc
+
 
 @app.post("/api/service-note")
 def service_note(req: ServiceRequest) -> dict[str, str]:

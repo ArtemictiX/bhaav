@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 import time
-from decimal import Decimal
+from collections import Counter
 from typing import Literal
 
 from fastapi import HTTPException
@@ -15,32 +15,6 @@ from app.sarvam.client import get_client, request_options, strip_json_fences
 from app.schemas import MathFinding, Question, Quote, QuoteFlag, RowFlag, TelemetryEvent
 from app.telemetry import make_event
 
-
-def _allowed_rupee_amounts(quote: Quote, math_findings: list[MathFinding]) -> set[Decimal]:
-    """Collect every verified rupee figure from the quote and deterministic math findings."""
-    allowed: set[Decimal] = set()
-    for val in (quote.subtotal_stated, quote.discount, quote.total_stated):
-        if val is not None:
-            allowed.add(abs(val).quantize(Decimal("0.01")))
-    for item in quote.line_items:
-        for val in (item.rate, item.amount):
-            if val is not None:
-                allowed.add(abs(val).quantize(Decimal("0.01")))
-    for tax in quote.tax_lines:
-        for val in (tax.taxable_base, tax.amount):
-            if val is not None:
-                allowed.add(abs(val).quantize(Decimal("0.01")))
-    for finding in math_findings:
-        for val in (finding.expected, finding.actual, finding.delta):
-            if val is not None:
-                allowed.add(abs(val).quantize(Decimal("0.01")))
-    return allowed
-
-
-def has_ungrounded_rupee_amount(text: str, allowed: set[Decimal]) -> bool:
-    """True when prose cites an explicit rupee amount absent from verified code figures."""
-    mentioned = extract_currency_amounts(text)
-    return any(amt not in allowed for amt in mentioned)
 
 LangCode = Literal["hi-IN", "en-IN"]
 
@@ -233,7 +207,7 @@ def generate_questions(
     row_map = {r.id: r for r in quote.line_items}
     payload = {
         "vendor_type": quote.vendor_type,
-        "math_findings": [f.model_dump() for f in math_findings],
+        "math_findings": [f.model_dump(mode="json") for f in math_findings],
         "flagged_rows": [
             {
                 "row_id": rf.row_id,
@@ -258,12 +232,14 @@ def generate_questions(
         "If en-IN, text_local should equal text_en."
     )
 
-    system_msg += " Use item descriptions in the spoken text. Keep row IDs only in row_id."
+    system_msg += (" Use item descriptions in the spoken text. Keep row IDs only in row_id."
+                   " If quoting money, use only the flagged row's exact amount once in both languages."
+                   " For general questions omit money.")
     if quote.vendor_type == "landlord":
         system_msg += (" This is a rental deposit settlement. Ask for receipts and the basis of deductions."
                        " Avoid repair authorization, parts, warranty and workmanship questions.")
 
-    allowed_amounts = _allowed_rupee_amounts(quote, math_findings)
+    flagged_ids = {rf.row_id for rf in flagged_rows}
     t0 = time.perf_counter()
     try:
         client = get_client()
@@ -298,15 +274,21 @@ def generate_questions(
             if any(re.search(rf"(?<!\w){re.escape(rid)}(?!\w)", text_en + " " + text_local)
                    for rid in row_map if rid):
                 continue
-            if has_ungrounded_rupee_amount(text_en, allowed_amounts) or has_ungrounded_rupee_amount(
-                text_local, allowed_amounts
-            ):
+            row_id = str(q["row_id"]) if q.get("row_id") else None
+            if row_id and (row_id not in flagged_ids or row_id not in row_map):
+                continue
+            # A valid figure from another row can still mislead. Quote-level
+            # arithmetic belongs in the deterministic copy, never free-form prose.
+            amounts = extract_currency_amounts(text_en, strict=True)
+            if Counter(amounts) != Counter(extract_currency_amounts(text_local, strict=True)):
+                continue
+            if amounts and (not row_id or amounts != [row_map[row_id].amount]):
                 continue
             if not text_en:
                 continue
             questions.append(
                 Question(
-                    row_id=str(q["row_id"]) if q.get("row_id") else None,
+                    row_id=row_id,
                     text_en=text_en,
                     text_local=text_local,
                     lang=lang,
@@ -328,7 +310,9 @@ def generate_questions(
                 )
             )
         return questions
-    except HTTPException:
+    except HTTPException as exc:
+        if exc.status_code != 429:
+            raise
         ms = int((time.perf_counter() - t0) * 1000)
         if events is not None:
             events.append(

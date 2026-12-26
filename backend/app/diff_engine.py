@@ -11,7 +11,7 @@ from app.math_engine import (
     resolve_quote_discount,
 )
 from app.numbers import quantize_inr as _q
-from app.schemas import CompareResult, DiffFinding, LineItem, Quote, ServiceRequest
+from app.schemas import BudgetPreviewRequest, CompareResult, DiffFinding, LineItem, Quote, ServiceRequest
 from app.sectors import resolve_sector, sector_checks
 
 
@@ -105,6 +105,40 @@ def _checked_amount(doc: Quote) -> Decimal | None:
     if conflicts or findings or amount <= 0:
         return None
     return amount
+
+
+def budget_preview(req: BudgetPreviewRequest) -> dict[str, str]:
+    """What-if only. Never change a quote, approve work or log a saving."""
+    quote, _ = resolve_sector(req.quote)
+    baseline = _checked_amount(quote)
+    if baseline is None:
+        raise ValueError("Resolve incomplete items or conflicting figures before planning.")
+    chosen = set(req.reconsider)
+    if len(chosen) != len(req.reconsider):
+        raise ValueError("Choose each charge only once.")
+    if chosen and (quote.vendor_type in {"hospital", "lab", "pharmacy", "landlord"}
+                   or quote.discount or any(r.item_type == "discount" for r in quote.line_items)):
+        raise ValueError("Ask for a revised written estimate before adjusting these charges.")
+    priced_charges = [row for row in quote.line_items
+                      if row.item_type not in {"discount", "tax"} and row.amount is not None and row.amount > 0]
+    lines = [(i, row.amount) for i, row in enumerate(quote.line_items, 1)
+             if row.id in chosen and row.item_type not in {"discount", "tax"}
+             and row.amount is not None and row.amount > 0]
+    if len(lines) != len(chosen):
+        raise ValueError("Choose only priced charges from this estimate.")
+    possible = sum((_q(amount) for _, amount in lines), Decimal("0.00"))
+    projected = _q(baseline - possible)
+    if projected <= 0 or (chosen and len(chosen) >= len(priced_charges)):
+        raise ValueError("Keep at least one charge in the estimate.")
+    gap = _q(projected - req.target)
+    references = ", ".join(f"{i} (₹{_q(amount)})" for i, amount in lines)
+    request = (f"Could you confirm whether the following lines are optional? {references}. "
+               "Please quote the revised total including tax if we leave them out. "
+               "Wait for my approval before changing the work.") if lines else (
+               "Please confirm the full cost including fees and tax before I decide.")
+    return {"baseline": str(baseline), "selected": str(possible), "projected": str(projected),
+            "shortfall": str(max(gap, Decimal("0.00"))),
+            "headroom": str(max(-gap, Decimal("0.00"))), "message": request}
 
 
 def prepare_service_note(req: ServiceRequest) -> dict[str, str]:

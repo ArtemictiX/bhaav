@@ -250,6 +250,12 @@ class AnalyzeResponse(BaseModel):
 ExtraLimit = Annotated[LedgerNumber, Field(ge=0, le=999999999, decimal_places=2)]
 
 
+class BudgetPreviewRequest(BaseModel, extra="forbid"):
+    quote: Quote
+    target: ExtraLimit
+    reconsider: list[str] = Field(default_factory=list, max_length=100)
+
+
 class ServiceRequest(BaseModel, extra="forbid"):
     quote: Quote
     extra_limit: ExtraLimit

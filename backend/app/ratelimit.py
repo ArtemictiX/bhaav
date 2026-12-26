@@ -1,17 +1,19 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from datetime import date
 from ipaddress import ip_address
+from pathlib import Path
+import sqlite3
 from threading import Lock
 from time import monotonic
 from typing import Literal
 
 from fastapi import HTTPException, Request
 
-from app.config import get_settings
+from app.config import BACKEND_DIR, get_settings
 
 LiveOp = Literal["extract", "llm", "tts", "stt", "translate"]
 
@@ -62,6 +64,28 @@ def _roll_day_locked() -> None:
         _day = today
 
 
+def _reserve_on_disk(path: Path, limit: int) -> None:
+    """Single persistent volume. Store daily attempt counts only, before provider I/O."""
+    if not path.is_absolute():
+        raise HTTPException(503, "Provider allowance storage unavailable.")
+    try:
+        resolved = path.resolve()
+        if resolved.is_relative_to(BACKEND_DIR.parent.resolve()):
+            raise HTTPException(503, "Provider allowance storage unavailable.")
+        with closing(sqlite3.connect(resolved, timeout=0.5)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("CREATE TABLE IF NOT EXISTS provider_days "
+                       "(day TEXT PRIMARY KEY, attempts INTEGER NOT NULL CHECK(attempts >= 0))")
+            day = date.today().isoformat()
+            db.execute("INSERT OR IGNORE INTO provider_days VALUES (?, 0)", (day,))
+            changed = db.execute("UPDATE provider_days SET attempts = attempts + 1 "
+                                 "WHERE day = ? AND attempts < ?", (day, limit))
+            if changed.rowcount != 1:
+                raise HTTPException(429, "Daily provider call limit reached.")
+    except sqlite3.Error:
+        raise HTTPException(503, "Provider allowance storage unavailable.") from None
+
+
 def provider_timeout(seconds: float, *, submission: bool = True) -> float:
     """Bound each SDK call by the route's remaining time and reserve paid attempts."""
     global _provider_count
@@ -74,9 +98,16 @@ def provider_timeout(seconds: float, *, submission: bool = True) -> float:
     if submission:
         with _lock:
             _roll_day_locked()
-            if _provider_count >= get_settings().max_daily_provider_calls:
+            settings = get_settings()
+            if _provider_count >= settings.max_daily_provider_calls:
                 raise HTTPException(status_code=429, detail="Daily provider call limit reached.")
+            ledger = getattr(settings, "provider_call_ledger", None)
+            if ledger is not None:
+                _reserve_on_disk(ledger, settings.max_daily_provider_calls)
             _provider_count += 1
+        remaining = deadline - monotonic()
+        if remaining < 0.5:
+            raise TimeoutError("Provider request deadline reached")
     return min(seconds, remaining)
 
 
