@@ -3,12 +3,21 @@ import { useEffect, useRef, useState } from 'react'
 import { BILL_TYPES, type VendorType } from '../types'
 import { formatPaise, normalizeNumericInput, toPaise } from '../utils/money'
 
+type ProofBasis = 'revised_bill' | 'written_reply' | 'verbal'
+
+const PROOF_LABELS: Record<ProofBasis, string> = {
+  revised_bill: 'Revised bill / receipt verified',
+  written_reply: 'Written WhatsApp / SMS confirmation',
+  verbal: 'Verbal only — request written proof',
+}
+
 interface OutcomeEntry {
   id: string
   label: string
   vendorType: VendorType
   savedAmount: string
   dateLabel: string
+  proof?: ProofBasis
 }
 
 interface Props {
@@ -32,7 +41,8 @@ function loadEntries(): { entries: OutcomeEntry[], raw: string | null, damaged: 
     if (Array.isArray(entries) && entries.every(e =>
       e && typeof e.id === 'string' && typeof e.label === 'string' &&
       typeof e.dateLabel === 'string' && typeof e.vendorType === 'string' &&
-      typeof e.savedAmount === 'string' && /^\d+(?:\.\d{1,2})?$/.test(e.savedAmount)
+      typeof e.savedAmount === 'string' && /^\d+(?:\.\d{1,2})?$/.test(e.savedAmount) &&
+      (e.proof === undefined || e.proof === 'revised_bill' || e.proof === 'written_reply' || e.proof === 'verbal')
     ) && new Set(entries.map(e => e.id)).size === entries.length) {
       return { entries, raw, damaged: false }
     }
@@ -68,6 +78,7 @@ export function OutcomeTracker({ vendorType, practiceNote }: Props) {
   const [open, setOpen] = useState(false)
   const [label, setLabel] = useState('')
   const [amount, setAmount] = useState('')
+  const [proof, setProof] = useState<ProofBasis>('revised_bill')
   const [amountError, setAmountError] = useState<string | null>(null)
   const [storageError, setStorageError] = useState<string | null>(null)
   const [storageAlertSeq, setStorageAlertSeq] = useState(0)
@@ -76,6 +87,35 @@ export function OutcomeTracker({ vendorType, practiceNote }: Props) {
   const storageAlertRef = useRef<HTMLDivElement | null>(null)
 
   const totalSavedPaise = entries.reduce((acc, e) => acc + toPaise(e.savedAmount), 0n)
+  const verifiedPaise = entries
+    .filter((e) => e.proof === 'revised_bill' || e.proof === 'written_reply')
+    .reduce((acc, e) => acc + toPaise(e.savedAmount), 0n)
+  const verifiedCount = entries.filter((e) => e.proof === 'revised_bill' || e.proof === 'written_reply').length
+
+  function exportCsv() {
+    if (!entries.length) return
+    const safeCell = (val: string) => {
+      const s = val.replace(/"/g, '""')
+      const guarded = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s
+      return `"${guarded}"`
+    }
+    const header = ['Date', 'Category', 'Description', 'Confirmed INR', 'Verification Basis'].join(',')
+    const rows = entries.map((e) => [
+      safeCell(e.dateLabel),
+      safeCell(BILL_TYPES[e.vendorType] ?? 'Other'),
+      safeCell(e.label),
+      safeCell(e.savedAmount),
+      safeCell(e.proof ? PROOF_LABELS[e.proof] : 'Unspecified'),
+    ].join(','))
+    const blob = new Blob([[header, ...rows].join('\r\n')], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'bhaav-confirmed-adjustments.csv'
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    setNotice('Exported CSV locally. Nothing was uploaded.')
+  }
 
   useEffect(() => {
     if (!storageError || storageAlertSeq === 0) return
@@ -117,6 +157,7 @@ export function OutcomeTracker({ vendorType, practiceNote }: Props) {
         vendorType:category,
         savedAmount: checked.value,
         dateLabel: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
+        proof,
       },
       ...entries,
     ]
@@ -169,12 +210,23 @@ export function OutcomeTracker({ vendorType, practiceNote }: Props) {
   return (
     <section className="outcome-card" aria-label="Confirmed savings tracker">
       <div className="page-title"><h1>Confirmed savings</h1>
-        <button className="btn btn-primary" aria-expanded={open} onClick={()=>{
-          setOpen(v=>!v);setAmountError(null);setStorageError(null);if(!undo)setNotice('')
-        }}>{open?'Cancel':'Log adjustment'}</button>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          {entries.length > 0 && (
+            <button type="button" className="btn" onClick={exportCsv}>Export CSV</button>
+          )}
+          <button className="btn btn-primary" aria-expanded={open} onClick={()=>{
+            setOpen(v=>!v);setAmountError(null);setStorageError(null);if(!undo)setNotice('')
+          }}>{open?'Cancel':'Log adjustment'}</button>
+        </div>
       </div>
       <p className="context">Only log reductions the vendor confirmed. Records stay in this browser.</p>
-      <div className="saved-total">₹{formatPaise(totalSavedPaise)} <small>{entries.length===1?'1 adjustment':entries.length+' adjustments'}</small></div>
+      <div className="saved-total">
+        ₹{formatPaise(totalSavedPaise)}{' '}
+        <small>
+          {entries.length===1?'1 adjustment':entries.length+' adjustments'}
+          {verifiedCount > 0 && ` · ₹${formatPaise(verifiedPaise)} with written/bill proof`}
+        </small>
+      </div>
       {practiceNote && <p className="context">Last practice this session: {practiceNote}. Excluded from savings.</p>}
       {notice && <div key={notice} className="notice" role="status"><Success/>{notice}
         {undo && <button className="text-action" onClick={restore}>Undo</button>}
@@ -231,6 +283,9 @@ export function OutcomeTracker({ vendorType, practiceNote }: Props) {
               }}
             />
           </div>
+          <label className="outcome-field">Proof basis<select value={proof} className="lang-select" onChange={e=>setProof(e.target.value as ProofBasis)}>
+            {Object.entries(PROOF_LABELS).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+          </select></label>
           <button type="submit" className="btn btn-primary btn-sm" style={{ alignSelf: 'flex-end' }}>
             Save adjustment
           </button>
@@ -250,6 +305,11 @@ export function OutcomeTracker({ vendorType, practiceNote }: Props) {
                 <strong>{entry.label}</strong>
                 <span className="card-sub">{BILL_TYPES[entry.vendorType] ?? 'Other'}</span>
                 <span className="card-sub">{entry.dateLabel}</span>
+                {entry.proof && (
+                  <span className={`badge ${entry.proof === 'verbal' ? 'amber' : 'green'}`}>
+                    {entry.proof === 'revised_bill' ? 'Bill verified' : entry.proof === 'written_reply' ? 'Written proof' : 'Verbal only'}
+                  </span>
+                )}
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span className="badge green" style={{ fontFamily: 'var(--mono)' }}>

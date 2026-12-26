@@ -34,6 +34,7 @@ export function CopyNote({ text }: { text: string }) {
 
 function BudgetCheck({ quote, sector }: {quote: Quote, sector: string}) {
   const [target, setTarget] = useState('')
+  const [reserve, setReserve] = useState('')
   const [chosen, setChosen] = useState<string[]>([])
   const [plan, setPlan] = useState<BudgetPreview>()
   const [error, setError] = useState('')
@@ -56,11 +57,20 @@ function BudgetCheck({ quote, sector }: {quote: Quote, sector: string}) {
       setError('Enter your budget in rupees with up to two decimal places.')
       return
     }
+    let reserveVal = ''
+    if (reserve.trim()) {
+      const rIn = normalizeNumericInput(reserve)
+      if (rIn.error || !rIn.value || !/^\d{1,9}(\.\d{1,2})?$/.test(rIn.value)) {
+        setError('Enter zero or a positive reserve in rupees with up to two decimal places.')
+        return
+      }
+      reserveVal = rIn.value
+    }
     const controller = new AbortController()
     pending.current = controller
     setBusy(true)
     try {
-      const result = await previewBudget(quote, input.value, chosen, controller.signal)
+      const result = await previewBudget(quote, input.value, chosen, controller.signal, reserveVal || undefined)
       if (!controller.signal.aborted) setPlan(result)
     } catch (e) {
       if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Check the estimate and try again.')
@@ -72,6 +82,10 @@ function BudgetCheck({ quote, sector }: {quote: Quote, sector: string}) {
       <label>My budget (₹)
         <input inputMode="decimal" value={target} onChange={e => { reset(); setTarget(e.target.value) }}/>
         <small>BHAAV checks this amount on its server. It stays out of the message and AI requests.</small>
+      </label>
+      <label>Keep aside / reserve (₹, optional)
+        <input inputMode="decimal" placeholder="0" value={reserve} onChange={e => { reset(); setReserve(e.target.value) }}/>
+        <small>Optional safety buffer left untouched. Stays out of AI and vendor messages.</small>
       </label>
       {allowSelection && <fieldset>
         <legend>Which charges would you like to ask about?</legend>
@@ -87,6 +101,9 @@ function BudgetCheck({ quote, sector }: {quote: Quote, sector: string}) {
     {error && <p className="banner amber" role="alert">{error}</p>}
     {plan && <>
       <div role="status">
+        {plan.reserve && /[1-9]/.test(plan.reserve) && plan.spendable && (
+          <p>Spendable cap <strong>{money(plan.spendable)}</strong> (keeping {money(plan.reserve)} aside).</p>
+        )}
         <p>Estimate {money(plan.baseline)}{chosen.length > 0 && <> less {money(plan.selected)} in selected charges</>}.{' '}
           <strong>{money(plan.projected)}</strong> is {/[1-9]/.test(plan.shortfall)
             ? money(plan.shortfall) + ' over budget' : /[1-9]/.test(plan.headroom)

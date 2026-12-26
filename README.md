@@ -24,7 +24,7 @@ Open **Try a sample** to inspect six synthetic INR ledgers across everyday and h
 | Import | Five storage days at `₹4,500` give `₹22,500`. The bill lists `₹18,000`. Ask about free days and request a separate duty receipt. |
 | Export | The rows add to `₹2,15,000` against a printed `₹2,18,000` subtotal. The letter of credit fee counts as a charge, not a discount. |
 
-These checks use deterministic rules on the entered ledger. A question about scope does not establish overbilling. Enter only INR amounts and use a printed taxable amount to verify a tax calculation. BHAAV cannot assess clinical necessity, insurance coverage, foreign exchange or customs liability. Remove medical information, names, policy numbers, shipment identifiers and QR codes before sharing a document. Inside **Before work starts**, **Check against my budget** (`POST /api/budget-preview`) runs deterministic server-side what-if totals without ever sending your budget target to Sarvam AI or into the vendor message, and disables optional-charge cuts on clinical, landlord, or discounted bills. Live OCR accuracy on real photographed bills (`A–I`) is tracked separately in [backend/BENCHMARK.md](backend/BENCHMARK.md).
+These checks use deterministic rules on the entered ledger. A question about scope does not establish overbilling. Enter only INR amounts and use a printed taxable amount to verify a tax calculation. BHAAV cannot assess clinical necessity, insurance coverage, foreign exchange or customs liability. Remove medical information, names, policy numbers, shipment identifiers and QR codes before sharing a document. Inside **Before work starts**, **Check against my budget** (`POST /api/budget-preview`) runs deterministic server-side what-if totals with optional **reserve protection** (keep a safety buffer untouched) without ever sending your budget target or reserve to Sarvam AI or into the vendor message, and disables optional-charge cuts on clinical, landlord, or discounted bills. On **Items**, **Dictate line items** (`POST /api/dictate-items`) uses **Sarvam Dictate** (`client.dictate.transcribe` in live mode; deterministic spoken-text parsing in demo mode) to draft rows for explicit user confirmation. On **Reply**, a sector-sorted **Calm Replies** drawer covers 7 common Indian billing pushbacks in English, Hindi, and Hinglish, and **Outcomes** tracks vendor-confirmed adjustments locally with proof-basis labels and formula-safe CSV export. Live OCR accuracy on real photographed bills (`A–I`) is tracked separately in [backend/BENCHMARK.md](backend/BENCHMARK.md).
 
 ### Try a call rehearsal
 
@@ -53,7 +53,7 @@ flowchart LR
     M --> V["Spoken Verdict & Rehearsal\nSaaras v4 STT + Prism Meters + Bulbul v4 Flash"]
 ```
 
-## Sarvam AI Products Used (7 Live-Verified + Read-Only Cowork MCP Connector)
+## Sarvam AI Products Used (8 Integrated + Read-Only Cowork MCP Connector)
 
 | Official Product | Model(s) | Load-Bearing Role | Source |
 | :--- | :--- | :--- | :--- |
@@ -63,6 +63,7 @@ flowchart LR
 | **Mayura / Sarvam Translate** | `mayura:v1` (`formal`, `fully-native`) | Translates verified verdicts and WhatsApp drafts across 10 Indian languages with multiset rupee preservation | [translate.py](backend/app/sarvam/translate.py) |
 | **Bulbul** | `bulbul:v4-flash` (`bulbul:v3` fallback) | Expressive Indian spoken verdicts & vendor rehearsal voice with native-script validation | [rehearse.py](backend/app/sarvam/rehearse.py) |
 | **Saaras** | `saaras:v4` (`codemix`, keyterm prompting) | Push-to-talk rehearsal transcription (≤ 2 MiB / ≤ 30s) with user transcript confirmation before send | [rehearse.py](backend/app/sarvam/rehearse.py) |
+| **Dictate** | `client.dictate.transcribe` (`codemix`, billing vocabulary) | Spoken line-item entry into the editable ledger (filler removal + digit normalization + deterministic clause parser with explicit user confirmation; unit-tested offline, live audio requires Live mode) | [dictate.py](backend/app/sarvam/dictate.py) |
 | **Sarvam Voice Agents** *(local pilot)* | `sarvam-conv-ai-sdk` (`BHAAV Sahaayak`, committed v1) | Loopback-only, SQLite-bounded bilingual (`EN`/`HI`/`Hinglish`) billing practice voice agent with closed reply-gating and interruption recovery; fixture question library works offline with no key (disabled on public hosting) | [samvaad.py](backend/app/sarvam/samvaad.py), [VOICE_AGENT.md](VOICE_AGENT.md) |
 | **Cowork MCP Connector** *(read-only)* | Streamable HTTP JSON-RPC 2.0 (`POST /api/mcp`) | Zero-auth, stateless, read-only MCP tools (`bhaav_audit_quote`, `bhaav_compare_bills`, `bhaav_billing_phrases`) with explicit `readOnlyHint: true` safety annotations — 100% deterministic, zero paid API spend | [mcp_server.py](backend/app/mcp_server.py) |
 

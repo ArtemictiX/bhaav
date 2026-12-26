@@ -9,6 +9,7 @@ import { EditableLineItemTable } from './components/EditableLineItemTable'
 import { FindingsPanel } from './components/FindingsPanel'
 import { OutcomeTracker } from './components/OutcomeTracker'
 import { QuestionsCard } from './components/QuestionsCard'
+import { PushbackGuide } from './components/PushbackGuide'
 import { RehearsalPanel } from './components/RehearsalPanel'
 import { VoiceAgentPanel } from './components/VoiceAgentPanel'
 import { Sahaayak } from './components/Sahaayak'
@@ -1020,6 +1021,8 @@ export default function App() {
                 <EditableLineItemTable
                   universal={health?.universal_bills}
                   detected={auditStale ? undefined : audit.resolved_sector ?? undefined}
+                  dictateAvailable={Boolean(health?.dictate_available)}
+                  isLiveMode={isLiveMode}
                   quote={quote}
                   rowFlags={audit.row_flags}
                   reauditing={reauditing}
@@ -1028,6 +1031,7 @@ export default function App() {
                   onSelectRow={(rid) => setHighlightedRowIds([rid])}
                   onQuoteChange={(q)=>handleQuoteEdited(q)}
                   onRehearseRow={handleRehearseRow}
+                  onTelemetry={(evts) => setTelemetry((prev) => [...prev.slice(-8), ...evts])}
                 />
               </section>
 
@@ -1067,6 +1071,7 @@ export default function App() {
                       hasInputErrors={Object.keys(inputErrors).length > 0}
                       onLangChange={(next) => void handleLangSwitch(next)}
                     />
+                    <PushbackGuide sector={sector} lang={lang} />
                   </div>
                   {page==='practice' && (
                     <RehearsalPanel

@@ -59,6 +59,7 @@ export interface HealthResponse {
   sahaayak?: boolean
   universal_bills?: boolean
   budget_preview?: boolean
+  dictate_available?: boolean
   samvaad_available?: boolean
   mode: 'fixture' | 'live'
   key_configured: boolean

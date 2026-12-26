@@ -202,13 +202,56 @@ export interface ServiceNote {
   message: string
 }
 
-export type BudgetPreview = Record<'baseline'|'selected'|'projected'|'shortfall'|'headroom'|'message', string>
+export type BudgetPreview = Record<'baseline'|'selected'|'projected'|'shortfall'|'headroom'|'message', string> & {
+  reserve?: string
+  spendable?: string
+}
 
-export function previewBudget(quote: Quote, target: string, reconsider: string[], signal: AbortSignal) {
+export function previewBudget(
+  quote: Quote,
+  target: string,
+  reconsider: string[],
+  signal: AbortSignal,
+  reserve?: string,
+) {
+  const body: Record<string, unknown> = { quote, target, reconsider }
+  if (reserve && /[1-9]/.test(reserve)) body.reserve = reserve
   return requestJson<BudgetPreview>('/api/budget-preview', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({quote, target, reconsider}), signal,
+    body: JSON.stringify(body), signal,
   })
+}
+
+export interface DictatedItem {
+  description: string
+  amount: string | null
+  needs_review: boolean
+  raw_clause: string
+}
+
+export interface DictateItemsResponse {
+  transcript: string
+  cleaned_text: string
+  language_code: string | null
+  items: DictatedItem[]
+  degraded: string | null
+  source: string
+  telemetry: TelemetryEvent[]
+}
+
+export function dictateItemsApi(
+  opts: { file?: Blob; sampleText?: string; lang?: string },
+  signal?: AbortSignal,
+) {
+  const form = new FormData()
+  if (opts.file) form.append('file', opts.file, 'dictate.webm')
+  if (opts.sampleText !== undefined) form.append('sample_text', opts.sampleText)
+  if (opts.lang) form.append('lang', opts.lang)
+  return requestJson<DictateItemsResponse>('/api/dictate-items', {
+    method: 'POST',
+    body: form,
+    signal,
+  }, TIMEOUT_AUDIO_MS)
 }
 
 export function serviceNoteApi(quote: Quote, extra_limit: string, ready_by: string, signal: AbortSignal) {
