@@ -130,13 +130,16 @@ def budget_preview(req: BudgetPreviewRequest) -> dict[str, str]:
     projected = _q(baseline - possible)
     if projected <= 0 or (chosen and len(chosen) >= len(priced_charges)):
         raise ValueError("Keep at least one charge in the estimate.")
-    gap = _q(projected - req.target)
+    reserve = _q(req.reserve)
+    spendable = _q(max(Decimal("0.00"), _q(req.target) - reserve))
+    gap = _q(projected - spendable)
     references = ", ".join(f"{i} (₹{_q(amount)})" for i, amount in lines)
     request = (f"Could you confirm whether the following lines are optional? {references}. "
                "Please quote the revised total including tax if we leave them out. "
                "Wait for my approval before changing the work.") if lines else (
                "Please confirm the full cost including fees and tax before I decide.")
     return {"baseline": str(baseline), "selected": str(possible), "projected": str(projected),
+            "reserve": str(reserve), "spendable": str(spendable),
             "shortfall": str(max(gap, Decimal("0.00"))),
             "headroom": str(max(-gap, Decimal("0.00"))), "message": request}
 

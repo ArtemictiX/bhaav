@@ -18,6 +18,7 @@ from app.india_rules import audit_india_rules
 from app.math_engine import audit_math, audit_totals, build_verdict_text
 from app.ratelimit import check_and_increment_upload, live_concurrency_guard
 from app.sarvam.decisions import audit_quote_with_prism, map_decisions_to_flags
+from app.sarvam.dictate import DEFAULT_FIXTURE_SAMPLE, dictate_line_items
 from app.sarvam.extract import run_extract
 from app.sarvam.voice_agent import CallRequest, CallScript, practice_call
 from app.sarvam.samvaad import router as samvaad_router, voice_available
@@ -35,6 +36,7 @@ from app.schemas import (
     AuditResult,
     CompareRequest,
     CompareResult,
+    DictateItemsResponse,
     PreflightResult,
     Quote,
     RehearseStartRequest,
@@ -277,6 +279,7 @@ def health() -> dict[str, object]:
         "sahaayak": True,
         "universal_bills": True,
         "budget_preview": True,
+        "dictate_available": True,
         "mcp_available": True,
         "samvaad_available": voice_available(settings),
         "languages_count": len(SUPPORTED_LANGUAGES),
@@ -562,3 +565,37 @@ async def rehearse_transcribe_endpoint(
     with live_concurrency_guard(request):
         check_and_increment_upload(request, op="stt")
         return await run_in_threadpool(transcribe_rehearsal_audio, data, "clip." + content_type.split(";")[0].split("/")[-1], content_type)
+
+
+@app.post("/api/dictate-items", response_model=DictateItemsResponse)
+async def dictate_items_endpoint(
+    request: Request,
+    file: UploadFile | None = File(default=None),
+    sample_text: str | None = Form(default=None),
+    lang: str | None = Form(default=None),
+) -> DictateItemsResponse:
+    settings = get_settings()
+    if file is None:
+        text_in = (sample_text or "").strip()
+        if not text_in:
+            if settings.bhaav_mode == "fixture" or not settings.key_configured:
+                text_in = DEFAULT_FIXTURE_SAMPLE
+            else:
+                raise HTTPException(status_code=400, detail="Record a short audio clip or provide sample text.")
+        if len(text_in) > 600:
+            raise HTTPException(status_code=400, detail="Dictated text exceeds 600 character limit.")
+        return dictate_line_items(None, "sample.txt", "text/plain", sample_text=text_in, lang=lang)
+
+    content_type = (file.content_type or "audio/webm").lower().strip()
+    if not any(content_type.startswith(p) for p in ALLOWED_AUDIO_PREFIXES):
+        raise HTTPException(status_code=415, detail=f"Unsupported audio type: {content_type}")
+    max_bytes = settings.max_audio_mb * 1024 * 1024
+    data = await file.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise HTTPException(status_code=413, detail=f"Audio exceeds {settings.max_audio_mb} MB limit.")
+    if not data:
+        raise HTTPException(status_code=400, detail="Empty audio clip.")
+    ext = content_type.split(";")[0].split("/")[-1]
+    with live_concurrency_guard(request):
+        check_and_increment_upload(request, action="interaction", op="stt")
+        return await run_in_threadpool(dictate_line_items, data, f"dictate.{ext}", content_type, lang=lang)

@@ -253,6 +253,7 @@ ExtraLimit = Annotated[LedgerNumber, Field(ge=0, le=999999999, decimal_places=2)
 class BudgetPreviewRequest(BaseModel, extra="forbid"):
     quote: Quote
     target: ExtraLimit
+    reserve: ExtraLimit = Decimal("0.00")
     reconsider: list[str] = Field(default_factory=list, max_length=100)
 
 
@@ -359,6 +360,27 @@ class TranscribeResponse(BaseModel):
     transcript: str
     language_code: str | None = None
     source: str = "live"
+    telemetry: list[TelemetryEvent] = Field(default_factory=list)
+
+
+class DictatedItem(BaseModel):
+    description: str
+    amount: Decimal | None = None
+    needs_review: bool = False
+    raw_clause: str = ""
+
+    @field_serializer("amount")
+    def _ser_amount(self, value: Decimal | None) -> str | None:
+        return _fmt_decimal(value)
+
+
+class DictateItemsResponse(BaseModel):
+    transcript: str
+    cleaned_text: str
+    language_code: str | None = None
+    items: list[DictatedItem] = Field(default_factory=list)
+    degraded: str | None = None
+    source: Literal["live", "fixture", "abstain"] = "fixture"
     telemetry: list[TelemetryEvent] = Field(default_factory=list)
 
 

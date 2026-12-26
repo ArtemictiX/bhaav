@@ -1,4 +1,9 @@
 {
+  "_meta": {
+    "canonical_quote_sha256": "49d08f8c12389713d0075eadc6fd11353eab1078f51b4641485b8551b37773d0",
+    "verdict_en_sha256": "d71e5b45413bf4c20f5757787afdfacb1f2394aca08d6af785d6c336ee636a32",
+    "verdict_hi_sha256": "9c9f5c17f99b8e8df89609cda9416c088eed49c2797a6c1cf817bacbd5c5d29c"
+  },
   "en-IN": {
     "file": "en-IN.mp3",
     "script": "The stated estimate total is ₹18,880. The arithmetic difference is ₹400. GST is billed without a verified GSTIN. Request a corrected bill listing each charge separately.",

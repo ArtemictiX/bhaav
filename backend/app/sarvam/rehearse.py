@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import re
 import time
@@ -743,8 +744,18 @@ def build_verdict_script(
     return build_verdict_text(quote, math_findings, math_status, rule_findings, lang=lang)
 
 
-def _recorded_garage_verdict(quote: Quote, lang: SupportedLangCode) -> VerdictSpeakResponse | None:
-    """Serve pre-recorded live Bulbul v4 Flash sample audio ONLY for the unmodified synthetic garage quote."""
+def _recorded_garage_verdict(
+    quote: Quote,
+    lang: SupportedLangCode,
+    math_findings: list[MathFinding],
+    math_status: MathStatus,
+    rule_findings: list[RuleFinding],
+) -> VerdictSpeakResponse | None:
+    """Serve pre-recorded live Bulbul v4 Flash sample audio ONLY for the unmodified synthetic garage quote.
+
+    Verifies exact quote match plus SHA-256 pins on extract.json and canonical EN/HI verdicts so future
+    edits to sample inputs or verdict templates can never silently replay stale audio.
+    """
     settings = get_settings()
     garage_dir = settings.samples_dir / "synthetic_garage"
     extract_path = garage_dir / "extract.json"
@@ -752,10 +763,22 @@ def _recorded_garage_verdict(quote: Quote, lang: SupportedLangCode) -> VerdictSp
     if not extract_path.is_file() or not manifest_path.is_file():
         return None
     try:
-        canonical = Quote.model_validate_json(extract_path.read_bytes())
+        extract_bytes = extract_path.read_bytes()
+        canonical = Quote.model_validate_json(extract_bytes)
         if quote.model_dump() != canonical.model_dump():
             return None
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        meta = manifest.get("_meta")
+        if not isinstance(meta, dict):
+            return None
+        if hashlib.sha256(extract_bytes).hexdigest() != meta.get("canonical_quote_sha256"):
+            return None
+        cur_en = build_verdict_script(quote, math_findings, math_status, rule_findings, lang="en-IN")
+        cur_hi = build_verdict_script(quote, math_findings, math_status, rule_findings, lang="hi-IN")
+        if hashlib.sha256(cur_en.encode("utf-8")).hexdigest() != meta.get("verdict_en_sha256"):
+            return None
+        if hashlib.sha256(cur_hi.encode("utf-8")).hexdigest() != meta.get("verdict_hi_sha256"):
+            return None
         entry = manifest.get(lang)
         if not isinstance(entry, dict):
             return None
@@ -801,7 +824,7 @@ def speak_verdict(
     events: list[TelemetryEvent] = []
 
     if settings.bhaav_mode == "fixture" or not settings.key_configured:
-        recorded = _recorded_garage_verdict(quote, lang)
+        recorded = _recorded_garage_verdict(quote, lang, math_findings, math_status, rule_findings)
         if recorded is not None:
             return recorded
 

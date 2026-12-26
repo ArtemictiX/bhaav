@@ -308,5 +308,20 @@ def test_recorded_garage_sample_audio_requires_exact_unmodified_match():
     assert "400" not in edited_body["script"]
 
 
+def test_recorded_garage_sample_audio_invalidates_on_verdict_template_drift(monkeypatch):
+    client = TestClient(app)
+    sample = client.post("/api/analyze", data={"sample_id": "synthetic_garage"}).json()
+    garage_quote = sample["quote"]
+
+    # If build_verdict_script output ever drifts from pinned manifest SHA-256, fail closed to fresh fixture text
+    monkeypatch.setattr(r_mod, "build_verdict_script", lambda *a, **kw: "Drifted verdict copy ₹18,880")
+    res = client.post("/api/verdict/speak", json={"quote": garage_quote, "lang": "en-IN"})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["source"] == "fixture"
+    assert body["audio_base64"] is None
+    assert body["script"] == "Drifted verdict copy ₹18,880"
+
+
 
 
