@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { serviceNoteApi, type ServiceNote } from '../api'
+import { previewBudget, serviceNoteApi, type BudgetPreview, type ServiceNote } from '../api'
 import { money } from '../navigation'
 import { normalizeNumericInput } from '../utils/money'
 import type { Quote } from '../types'
@@ -32,7 +32,75 @@ export function CopyNote({ text }: { text: string }) {
   </div>
 }
 
-export function ServicePlan({ quote, synthetic, save, previous }: {
+function BudgetCheck({ quote, sector }: {quote: Quote, sector: string}) {
+  const [target, setTarget] = useState('')
+  const [chosen, setChosen] = useState<string[]>([])
+  const [plan, setPlan] = useState<BudgetPreview>()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const pending = useRef<AbortController | null>(null)
+  useEffect(() => () => pending.current?.abort(), [])
+  const allowSelection = !['hospital','lab','pharmacy','landlord'].includes(sector)
+    && !quote.line_items.some(r => r.item_type === 'discount')
+    && !/[1-9]/.test(quote.discount ?? '')
+  function reset() {
+    pending.current?.abort()
+    setPlan(undefined)
+    setBusy(false)
+    setError('')
+  }
+  async function calculate() {
+    reset()
+    const input = normalizeNumericInput(target)
+    if (input.error || !input.value || !/^\d{1,9}(\.\d{1,2})?$/.test(input.value)) {
+      setError('Enter your budget in rupees with up to two decimal places.')
+      return
+    }
+    const controller = new AbortController()
+    pending.current = controller
+    setBusy(true)
+    try {
+      const result = await previewBudget(quote, input.value, chosen, controller.signal)
+      if (!controller.signal.aborted) setPlan(result)
+    } catch (e) {
+      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Check the estimate and try again.')
+    } finally { if (!controller.signal.aborted) setBusy(false) }
+  }
+  return <details className="budget-check">
+    <summary>Check against my budget</summary>
+    <form onSubmit={e => { e.preventDefault(); void calculate() }}>
+      <label>My budget (₹)
+        <input inputMode="decimal" value={target} onChange={e => { reset(); setTarget(e.target.value) }}/>
+        <small>BHAAV checks this amount on its server. It stays out of the message and AI requests.</small>
+      </label>
+      {allowSelection && <fieldset>
+        <legend>Which charges would you like to ask about?</legend>
+        {quote.line_items.map((row, i) => row.readable && row.item_type !== 'tax' && row.item_type !== 'discount'
+          && !row.amount?.trim().startsWith('-') && /[1-9]/.test(row.amount ?? '') &&
+          <label key={row.id}><input type="checkbox" checked={chosen.includes(row.id)}
+            onChange={e => { reset(); setChosen(e.target.checked ? [...chosen, row.id] : chosen.filter(x => x !== row.id)) }}/>
+            <span>{i+1}. {row.description}</span><strong>{money(row.amount)}</strong>
+          </label>)}
+      </fieldset>}
+      <button className="btn" disabled={busy}>{busy ? 'Checking…' : 'Check budget'}</button>
+    </form>
+    {error && <p className="banner amber" role="alert">{error}</p>}
+    {plan && <>
+      <div role="status">
+        <p>Estimate {money(plan.baseline)}{chosen.length > 0 && <> less {money(plan.selected)} in selected charges</>}.{' '}
+          <strong>{money(plan.projected)}</strong> is {/[1-9]/.test(plan.shortfall)
+            ? money(plan.shortfall) + ' over budget' : /[1-9]/.test(plan.headroom)
+              ? money(plan.headroom) + ' under budget' : 'exactly on budget'}.</p>
+        {chosen.length > 0 && <p>This assumes the selected work is optional and other charges and taxes stay the same. Ask for a revised quote before deciding.</p>}
+      </div>
+      <CopyNote key={plan.message} text={plan.message}/>
+    </>}
+  </details>
+}
+
+export function ServicePlan({ quote, synthetic, save, previous, budgetEnabled, sector }: {
+  budgetEnabled: boolean
+  sector: string
   quote: Quote
   synthetic: boolean
   save: (snapshot: SavedEstimate | undefined) => void
@@ -79,6 +147,7 @@ export function ServicePlan({ quote, synthetic, save, previous }: {
       <p>Some items are incomplete. Ask for a written estimate first, then <a href="#items">fill in the missing details</a>.</p>
       <CopyNote text="Before I decide, could you list the work, what is optional, and the total including any visit fees and taxes? When will it be ready? Please give billing and me the same estimate and check with me before adding anything."/>
     </> : <>
+    {budgetEnabled && <BudgetCheck key={JSON.stringify(quote)} quote={quote} sector={sector}/>}
     <p>Ask the service team and billing desk to agree on the work, price and timing. New work always needs a separate check.</p>
     <form onSubmit={e => { e.preventDefault(); void prepare() }}>
       <label>Extra cost before a call (₹)

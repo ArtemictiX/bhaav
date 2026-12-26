@@ -18,6 +18,10 @@ const MATH_TITLES: Record<string, string> = {
   SUBTOTAL_INCONCLUSIVE: 'Subtotal unverified (incomplete rows)',
   TAX_INCONCLUSIVE: 'Tax check incomplete',
   TOTAL_INCONCLUSIVE: 'Final total unverified (incomplete rows)',
+  GROSS_ROWS_INCONCLUSIVE: 'Row amounts may include GST',
+  NEGATIVE_AMOUNT_REVIEW: 'Negative figure needs review',
+  DISCOUNT_CONFLICT: 'Conflicting discount amounts',
+  DISCOUNT_INCONCLUSIVE: 'Discount amount incomplete',
 }
 
 function formatShowOnBillLabel(rowIds: string[], rowNumMap: Map<string, number>): string {
@@ -33,6 +37,9 @@ export function FindingsPanel({ audit, lineItems = [], stale = false, onHighligh
   const redFindings = math_findings.filter((f) => f.severity === 'red')
   const incompleteFindings = math_findings.filter((f) => f.severity === 'amber' && f.code.endsWith('_INCONCLUSIVE'))
   const duplicateAndTaxAmber = math_findings.filter((f) => f.severity === 'amber' && !f.code.endsWith('_INCONCLUSIVE'))
+  const hasGrossOnlyInconclusive =
+    incompleteFindings.some((f) => f.code === 'GROSS_ROWS_INCONCLUSIVE') &&
+    !incompleteFindings.some((f) => ['ITEMS_INCONCLUSIVE', 'SUBTOTAL_INCONCLUSIVE', 'TOTAL_INCONCLUSIVE'].includes(f.code))
 
   return (
     <div className={stale ? 'suspended-panel' : ''}>
@@ -50,7 +57,9 @@ export function FindingsPanel({ audit, lineItems = [], stale = false, onHighligh
               Arithmetic check inconclusive
             </div>
             <p className="finding-msg">
-              One or more rows are unreadable or missing an amount, so totals cannot be verified yet. Fill in the missing row amount(s) to reconcile the bill.
+              {hasGrossOnlyInconclusive
+                ? 'Line-item amounts match the total including tax while a separate GST summary is also shown. Confirm whether the printed row amounts already include GST.'
+                : 'One or more rows, tax lines, or figures need review before totals can be verified. Check the flagged details below against the original bill.'}
             </p>
           </div>
         ) : (

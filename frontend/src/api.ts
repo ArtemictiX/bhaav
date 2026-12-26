@@ -202,6 +202,15 @@ export interface ServiceNote {
   message: string
 }
 
+export type BudgetPreview = Record<'baseline'|'selected'|'projected'|'shortfall'|'headroom'|'message', string>
+
+export function previewBudget(quote: Quote, target: string, reconsider: string[], signal: AbortSignal) {
+  return requestJson<BudgetPreview>('/api/budget-preview', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({quote, target, reconsider}), signal,
+  })
+}
+
 export function serviceNoteApi(quote: Quote, extra_limit: string, ready_by: string, signal: AbortSignal) {
   return requestJson<ServiceNote>('/api/service-note', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },

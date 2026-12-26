@@ -24,7 +24,7 @@ Open **Try a sample** to inspect six synthetic INR ledgers across everyday and h
 | Import | Five storage days at `₹4,500` give `₹22,500`. The bill lists `₹18,000`. Ask about free days and request a separate duty receipt. |
 | Export | The rows add to `₹2,15,000` against a printed `₹2,18,000` subtotal. The letter of credit fee counts as a charge, not a discount. |
 
-These checks use deterministic rules on the entered ledger. A question about scope does not establish overbilling. Enter only INR amounts and use a printed taxable amount to verify a tax calculation. BHAAV cannot assess clinical necessity, insurance coverage, foreign exchange or customs liability. Remove medical information, names, policy numbers, shipment identifiers and QR codes before sharing a document. Live OCR accuracy on real photographed bills (`A–I`) is tracked separately in [backend/BENCHMARK.md](backend/BENCHMARK.md).
+These checks use deterministic rules on the entered ledger. A question about scope does not establish overbilling. Enter only INR amounts and use a printed taxable amount to verify a tax calculation. BHAAV cannot assess clinical necessity, insurance coverage, foreign exchange or customs liability. Remove medical information, names, policy numbers, shipment identifiers and QR codes before sharing a document. Inside **Before work starts**, **Check against my budget** (`POST /api/budget-preview`) runs deterministic server-side what-if totals without ever sending your budget target to Sarvam AI or into the vendor message, and disables optional-charge cuts on clinical, landlord, or discounted bills. Live OCR accuracy on real photographed bills (`A–I`) is tracked separately in [backend/BENCHMARK.md](backend/BENCHMARK.md).
 
 ### Try a call rehearsal
 
@@ -88,6 +88,24 @@ All 7 Sarvam products have been exercised live locally against synthetic fixture
 | Stage 2 Rehearsal | `Prism` + `105B` + `Bulbul v4` | Live EN & HI 2-turn loops (`live_meters=True`, `v4_audio=True`, `v3_fallback=False`) | Live OK |
 | Voice Agents *(local)* | `BHAAV Sahaayak` (`sarvam-conv-ai-sdk`) | Local Chrome synthetic-mic pilot verified `EN`, `HI`, `Hinglish` at `16 kHz`, incl. Hindi 2-turn interruption recovery (`~2.5–3.6 s` transcript-to-audio) | `~2.5–3.6 s` |
 
+### Cropped-Table OCR Pilot (8 Paired Inputs — Aggregate Only)
+
+Before collecting full phone-photographed `A–I` bills, we ran an 8-pair cropped-table OCR pilot comparing Document AI `Extract` **`basic`** vs **`advanced`** on identical reviewed PNG bytes (4 redacted web invoice/receipt crops + 4 synthetic controls; private inputs remain excluded from the repository):
+
+| Aggregate Metric (8 Pairs, Frozen Baseline) | `basic` | `advanced` |
+| :--- | :---: | :---: |
+| Exact printed totals | `7/8` | `7/8` |
+| Exact subtotal, discount & total | `7/8` | `7/8` |
+| Exact ordered numeric rows | `20/26` | `18/26` |
+| Exact numeric tax tables (incl. empty) | `6/8` | `7/8` |
+| Median latency (incl. polling) | `5.07 s` | `11.23 s` |
+
+**Pilot lessons & deterministic fixes applied (verified in separate post-fix `basic` retests):**
+- **Tax-inclusive rows vs net GST summaries:** Invoices printing net unit rates beside GST-inclusive line amounts (or MRP beside net GST summaries) now reconcile per printed GST slab as `GROSS_ROWS_INCONCLUSIVE` instead of false red arithmetic errors, while genuine row/slab/offset/double-GST discrepancies stay red.
+- **Taxable-column extraction:** Schema guidance prioritizes printed taxable values over MRP when both appear, recovering all `3/3` taxable net rows (`₹67,849.07 + ₹10,650.93 = ₹78,500`) in a separate post-fix `basic` retest (`7.53 s`, zero false red flags).
+- **Tiny summary crops & amount-only tables:** Raster crops under `800 px` are enlarged cleanly (`LANCZOS`, white-flattened alpha) before single submission, recovering `3/3` unlabeled row amounts and `₹3,650` total (`5.63 s`) while keeping missing item descriptions explicit/unreadable rather than inventing labels.
+- **Scope honesty:** This pilot measures cropped tables, not full phone-camera captures (`A–I` population accuracy remains unmeasured until reviewed full-photo inputs are scored).
+
 ### What We Caught & Fixed During Live Testing
 - **`doc_ai.extract` `400 MODEL_INVALID`:** Passing `model="sarvam-vision"` fails; omitting `model` uses the valid default `sarvam-vision-v1`.
 - **Table-wide `region_norm` vs row `bbox_norm`:** Live Extract returns coarse table-wide `region_norm` on `rate`/`amount` alongside tight row `bbox_norm` on `description`/`quantity`. Prioritizing `bbox_norm` keeps row proof crops locked onto each line.
@@ -132,5 +150,5 @@ Open **`http://localhost:5173`**.
 
 ## Privacy, Spending Controls & Disclaimers
 - **API keys & uploads:** Keys live only in gitignored `backend/.env` and never reach the browser. Redact personal identifiers before uploading; BHAAV does not persist user uploads to a database or disk cache. Note that Sarvam Document AI documentation reports an **8-day default retention window** (`retention_seconds: 691200`) for live jobs.
-- **Spending & abuse guardrails:** Per-IP upload caps, per-IP concurrency limit (`2`), per-operation daily quotas (`extract`, `llm`, `tts`, `stt`, `translate`), server-wide `MAX_DAILY_LIVE_REQUESTS` & `MAX_DAILY_PROVIDER_CALLS`, `max_retries=0` on SDK calls, and explicit request deadlines. Process counters reset on restart — keep hosted deployments in `BHAAV_MODE=fixture` with `MAX_DAILY_PROVIDER_CALLS=0` until durable spend controls and a separate live budget are approved.
+- **Spending & abuse guardrails:** Per-IP upload caps, per-IP concurrency limit (`2`), per-operation daily quotas (`extract`, `llm`, `tts`, `stt`, `translate`), server-wide `MAX_DAILY_LIVE_REQUESTS` & `MAX_DAILY_PROVIDER_CALLS`, optional single-host persistent SQLite call ledger (`PROVIDER_CALL_LEDGER`, stored outside the repository and failing closed `503` if unavailable), `max_retries=0` on SDK calls, and explicit request deadlines. In-memory counters reset on restart (and Render Free has ephemeral disk storage) — keep hosted deployments in `BHAAV_MODE=fixture` with `MAX_DAILY_PROVIDER_CALLS=0` until durable multi-restart spend controls and a separate live budget are approved.
 - **Informational only:** BHAAV does not provide legal, tax, or financial advice, and never predicts fair-market prices.

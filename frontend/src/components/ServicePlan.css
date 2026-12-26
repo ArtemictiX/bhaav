@@ -1,4 +1,13 @@
 .service-plan {margin-top:20px}
+.budget-check {max-width:62ch;margin-block:12px;overflow-wrap:anywhere}
+.budget-check summary {cursor:pointer;padding-block:12px;font-weight:600}
+.budget-check form {display:grid;grid-template-columns:minmax(0,1fr)}
+.budget-check fieldset {border:0;min-width:0;margin:0;padding:0}
+.budget-check legend {padding:0 0 8px}
+.budget-check fieldset label {grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;min-height:46px;border-bottom:1px solid var(--border);font-weight:400;cursor:pointer}
+.budget-check fieldset input {width:18px;height:18px;padding:0;margin:0}
+.budget-check strong {font-variant-numeric:tabular-nums}
+.service-plan .budget-check form .btn {margin:0;justify-self:start}
 .notes.pair-editor > summary {padding:12px}
 .tools button.text-action.visit-example,.service-copy button.text-action,.service-plan button.text-action {padding:10px 12px}
 .compare-ledger {min-inline-size:0;padding:0;border:0;margin:0}

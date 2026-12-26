@@ -853,12 +853,12 @@ export default function App() {
                   <div className="tools">
                     <button className="btn btn-primary" disabled={auditStale} onClick={()=>go(unreadableCount||mathDiscrepancyConflict?'items':'reply')}>{unreadableCount || mathDiscrepancyConflict?'Review items':'Prepare reply'}</button>
                     {callAvailable && normalizedQuoteState && (
-                      <VoiceAgentPanel key={docSessionId} quote={normalizedQuoteState.normalized} live={isLiveMode}
+                      <VoiceAgentPanel key={`call-${docSessionId}`} quote={normalizedQuoteState.normalized} live={isLiveMode}
                         onNote={setPracticeNote} />
                     )}
                     {health?.sahaayak && !auditStale &&
                       (health.universal_bills || ['garage','landlord','contractor','hospital','import','export'].includes(sector)) &&
-                      <Sahaayak key={docSessionId} sector={sector === 'other' ? 'general' : sector}
+                      <Sahaayak key={`sahaayak-${docSessionId}`} sector={sector === 'other' ? 'general' : sector}
                         enabled={isLiveMode && health.samvaad_available === true} />}
                   </div>
                   <div className="tools">
@@ -900,6 +900,7 @@ export default function App() {
             {page==='review' && health?.universal_bills && !auditStale && normalizedQuoteState &&
               !['landlord','retail','pharmacy'].includes(sector) && !/invoice|final bill/i.test(quote.document_type) &&
               <ServicePlan key={docSessionId} quote={normalizedQuoteState.normalized} synthetic={!!activeSampleId}
+                budgetEnabled={!!health.budget_preview} sector={sector}
                 previous={savedEstimate} save={next => {
                   if (usingSnapshot) {
                     resetComparison(v => v + 1)

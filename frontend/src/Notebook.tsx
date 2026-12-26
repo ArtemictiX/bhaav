@@ -20,11 +20,16 @@ export function Header({page,resume}:{page:Page;resume:boolean}) {
     const b=event.currentTarget.getBoundingClientRect()
     const x=event.detail?event.clientX:b.left+b.width/2
     const y=event.detail?event.clientY:b.top+b.height/2
-    const radius=Math.hypot(Math.max(x,innerWidth-x),Math.max(y,innerHeight-y))
     const transition=document.startViewTransition(change)
-    transition.ready.then(()=>root.animate({
-      clipPath:['circle(0px at '+x+'px '+y+'px)','circle('+radius+'px at '+x+'px '+y+'px)']
-    },{duration:460,easing:'cubic-bezier(.22,1,.36,1)',pseudoElement:'::view-transition-new(root)'})).catch(()=>{})
+    transition.ready.then(()=>{
+      // Ease to a stop beyond the farthest corner, after the entire frame is covered.
+      const diagonal=Math.hypot(Math.max(x,innerWidth-x),Math.max(y,innerHeight-y))
+      const radius=Math.ceil(diagonal*1.08)+2
+      const origin=`${x}px ${y}px`
+      root.animate({
+        clipPath:[`circle(0px at ${origin})`,`circle(${radius}px at ${origin})`]
+      },{duration:460,easing:'cubic-bezier(.32,.65,.52,1)',fill:'both',pseudoElement:'::view-transition-new(root)'})
+    }).catch(()=>{})
   }
   const nav: [Page,string][]=[['home','Quote'],['compare','Compare'],['practice','Practice'],['outcomes','Outcomes']]
   const active=['review','items','reply'].includes(page)?'home':page
