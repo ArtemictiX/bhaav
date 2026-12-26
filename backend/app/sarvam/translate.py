@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
+import re
 import time
 from typing import Literal
 
@@ -49,6 +50,7 @@ def translate_text(
     target_lang: SupportedLangCode,
     *,
     source_lang: SupportedLangCode = "en-IN",
+    spoken_verdict: bool = False,
     mode: Literal["formal", "modern-colloquial"] = "formal",
     events: list[TelemetryEvent] | None = None,
 ) -> tuple[str, str]:
@@ -80,9 +82,19 @@ def translate_text(
         if len(cleaned) > 1800:
             raise ValueError("Translation would truncate the verified text")
         expected_amounts = extract_currency_amounts(cleaned, strict=True)
+        # Spell out the unit for speech, but compare against the original ledger text.
+        payload = cleaned
+        if spoken_verdict and source_lang == "en-IN":
+            payload = re.sub(
+                r"(-?)₹(-?\d+(?:,\d+)*(?:\.\d+)?)",
+                lambda m: f"{m[1]}{m[2]} rupees",
+                cleaned,
+            )
+            if len(payload) > 1800 or extract_currency_amounts(payload, strict=True) != expected_amounts:
+                raise ValueError("Unsafe spoken currency expansion")
         client = get_client()
         kwargs = dict(
-            input=cleaned,
+            input=payload,
             source_language_code=source_lang,
             target_language_code=target_lang,
             model=settings.translate_model,
@@ -113,7 +125,7 @@ def translate_text(
                         settings.translate_model,
                         ms,
                         source="abstain",
-                        chars=len(cleaned),
+                        chars=len(payload),
                         note="rejected translation that altered rupee amounts; kept verified source",
                     )
                 )
@@ -126,12 +138,14 @@ def translate_text(
                     settings.translate_model,
                     ms,
                     source="live",
-                    chars=len(cleaned),
+                    chars=len(payload),
                     note=f"{source_lang}->{target_lang}",
                 )
             )
         return translated, "live"
-    except HTTPException:
+    except HTTPException as exc:
+        if exc.status_code != 429:
+            raise
         ms = int((time.perf_counter() - t0) * 1000)
         if events is not None:
             events.append(

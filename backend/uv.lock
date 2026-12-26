@@ -49,6 +49,11 @@ dependencies = [
     { name = "uvicorn", extra = ["standard"] },
 ]
 
+[package.optional-dependencies]
+voice = [
+    { name = "sarvam-conv-ai-sdk" },
+]
+
 [package.dev-dependencies]
 dev = [
     { name = "pytest" },
@@ -63,9 +68,11 @@ requires-dist = [
     { name = "pydantic-settings", specifier = ">=2.6.0" },
     { name = "python-dotenv", specifier = ">=1.0.1" },
     { name = "python-multipart", specifier = ">=0.0.18" },
+    { name = "sarvam-conv-ai-sdk", marker = "extra == 'voice'", specifier = "==1.1.1" },
     { name = "sarvamai", specifier = ">=0.1.53" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32.0" },
 ]
+provides-extras = ["voice"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=8.3.0" }]
@@ -606,6 +613,20 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/eb/d7/b00074526c27e4fb2076a4d8e749c9647b8124ca21b2429f9bb8d67e6db1/pyyaml-6.0.5-cp315-cp315t-musllinux_1_2_x86_64.whl", hash = "sha256:ac872f477d3bc86414a25276fa040f2845e90436b9d1ab1615a59e67435b88df", size = 846283, upload-time = "2026-12-15T00:32:37.545Z" },
     { url = "https://files.pythonhosted.org/packages/26/16/4ac78656daf5b8882e19d779e85039bc70869a01ef8d855f9c7caf9d0319/pyyaml-6.0.5-cp315-cp315t-win_amd64.whl", hash = "sha256:0ca525bb8f626a083c253ec7ce5ab1df26e9452055511fab49b936b080a012fd", size = 163718, upload-time = "2026-12-15T00:32:38.68Z" },
     { url = "https://files.pythonhosted.org/packages/bb/39/75ea031221bd3a4529c1004e500591678965377152abb2c6fd6a6d8cbf26/pyyaml-6.0.5-cp315-cp315t-win_arm64.whl", hash = "sha256:36eb9133875df9c67a76d2896f6ca8bfd02202e7b1b133ded8986c585e7a02a3", size = 157506, upload-time = "2026-12-15T00:32:39.681Z" },
+]
+
+[[package]]
+name = "sarvam-conv-ai-sdk"
+version = "1.1.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "httpx" },
+    { name = "pydantic" },
+    { name = "websockets" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/45/ff/3cc7ac7e15a4b27dd67ffc10d3ee9681cda58db86b48f29e86c99fc775e9/sarvam_conv_ai_sdk-1.1.1.tar.gz", hash = "sha256:8c3c172a20bea9db78d1608ed823ceee3d87ae477098991bacf26cc8dc5e18f3", size = 78089, upload-time = "2026-09-22T13:01:28.578Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/83/a8/07ea931e6ea2c04d82bf99124d2f74ca1b80d934646bdbb77483510733a3/sarvam_conv_ai_sdk-1.1.1-py3-none-any.whl", hash = "sha256:08cf49f93baff0d2d6c4239f3566562cf9eb22a8c724d6caadfbcb08e154364c", size = 61081, upload-time = "2026-09-22T13:01:27.095Z" },
 ]
 
 [[package]]

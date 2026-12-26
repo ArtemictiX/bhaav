@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import model_validator
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -17,6 +17,13 @@ class Settings(BaseSettings):
     )
 
     sarvam_api_key: str | None = None
+    sarvam_voice_agent_api_key: SecretStr | None = None
+    sarvam_voice_agent_org_id: str = ""
+    sarvam_voice_agent_workspace_id: str = ""
+    sarvam_voice_agent_app_id: str = ""
+    samvaad_enabled: bool = False
+    samvaad_session_limit: int = 0
+    samvaad_ledger: Path | None = None
     bhaav_mode: Literal["fixture", "live"] = "fixture"
 
     prism_model: str = "sarvam-prism"

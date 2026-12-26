@@ -15,6 +15,11 @@ dependencies = [
     "pillow>=11.0.0",
 ]
 
+[project.optional-dependencies]
+voice = [
+    "sarvam-conv-ai-sdk==1.1.1",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=8.3.0",

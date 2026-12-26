@@ -9,8 +9,9 @@ import httpx
 from fastapi import HTTPException
 
 from app.config import get_settings
+from app.sectors import PROMPTS, SECTORS
 from app.math_engine import build_verdict_text
-from app.numbers import extract_currency_amounts, parse_inr
+from app.numbers import normalize_indic_digits, parse_inr
 from app.sarvam.client import get_client, request_options
 from app.sarvam.decisions import decide
 from app.sarvam.translate import SupportedLangCode, translate_text
@@ -138,11 +139,21 @@ def _vendor_label(vendor_type: str) -> str:
         "landlord": "apartment landlord / property manager",
         "caterer": "event caterer",
         "lab": "diagnostic lab billing desk",
+        "hospital": "hospital billing clerk",
+        "import": "import freight agent",
+        "export": "export freight agent",
     }.get(vendor_type, "service vendor")
 
 
 def _opening_line(req: RehearseStartRequest) -> tuple[str, list[str]]:
     amt = f"₹{req.row_amount}" if req.row_amount else ""
+    if req.vendor_type in SECTORS:
+        question = PROMPTS.get(req.flag_label, PROMPTS["itemisation"])
+        if req.lang == "hi-IN":
+            return (f"बिल में {req.row_description} के लिए {amt} लिखा है। आपको कौन सा विवरण चाहिए?",
+                    [question.hi, "कृपया इस शुल्क का आधार लिखकर भेजें।"])
+        return (f"I see {req.row_description} {amt} on the {SECTORS[req.vendor_type][0]}. What would you like me to check?",
+                [question.en, "Could you send the supporting document for this charge?"])
     if req.lang == "hi-IN":
         if req.vendor_type == "landlord":
             line = (
@@ -376,8 +387,28 @@ def _score_turn_live(req: RehearseTurnRequest, events: list[TelemetryEvent] | No
             "type": "noul",
             "instructions": "Did the user ask for a concrete itemized breakdown, receipt, brand/grade, or math correction?",
         },
+        "escalation_risk": {
+            "type": "noul",
+            "instructions": "Does latest_user_reply use threats, accusations or hostility that risk escalating the discussion?",
+        },
     }
+    if req.row_amount and re.search(r"\d", req.user_text):
+        questions["amount_grounding"] = {
+            "type": "noul",
+            "instructions": "Does latest_user_reply accurately cite the disputed amount, without inventing a price or claiming savings?",
+        }
+    if any(m.role == "vendor" for m in req.history[-4:]):
+        questions["prior_vendor_commitment"] = {
+            "type": "noul",
+            "instructions": "Did the most recent vendor message in history explicitly agree to provide written evidence or a revised bill? Vague reassurance does not count.",
+        }
     res = decide(settings.prism_model, state, questions, events=events)
+
+    def advisory(key: str) -> float | None:
+        entry = res.get(key) or {}
+        if key not in questions or entry.get("source") != "sarvam-prism" or entry.get("type") != "noul":
+            return None
+        return entry.get("confidence")
 
     def _p(key: str) -> float:
         entry = res.get(key) or {}
@@ -388,8 +419,12 @@ def _score_turn_live(req: RehearseTurnRequest, events: list[TelemetryEvent] | No
     polite = _p("politeness_kept")
     spec = _p("spec_requested")
     src = (res.get("anchor_held") or {}).get("source", "abstain")
+    if any((res.get(key) or {}).get("confidence") is None for key in ("anchor_held", "politeness_kept", "spec_requested")):
+        src = "abstain"
 
-    if polite < 0.45:
+    if src == "abstain":
+        outcome = "neutral"
+    elif polite < 0.45:
         outcome = "defensive"
     elif anchor >= 0.70 and polite >= 0.65 and spec >= 0.70:
         outcome = "conceding"
@@ -400,12 +435,24 @@ def _score_turn_live(req: RehearseTurnRequest, events: list[TelemetryEvent] | No
         anchor_held=round(anchor, 2),
         politeness_kept=round(polite, 2),
         spec_requested=round(spec, 2),
+        amount_grounding=advisory("amount_grounding"),
+        escalation_risk=advisory("escalation_risk"),
+        prior_vendor_commitment=advisory("prior_vendor_commitment"),
         outcome=outcome,  # type: ignore[arg-type]
         source=src,
     )
 
 
 def _fixture_vendor_reply(req: RehearseTurnRequest, meters: RehearseMeters) -> tuple[str, str, list[str]]:
+    if req.vendor_type in SECTORS:
+        hi = req.lang == "hi-IN"
+        question = PROMPTS.get(req.flag_label, PROMPTS["itemisation"])
+        if meters.outcome == "conceding":
+            return ("मैं इस मद का लिखित हिसाब भेज दूँगा।" if hi else "I'll send the calculation for this line.",
+                    "Check the written figures against the bill.",
+                    ["धन्यवाद। कृपया कुल रकम भी लिखें।" if hi else "Thank you. Please include the total due."])
+        return ("किस मद का हिसाब चाहिए?" if hi else "Which part of the charge should I break down?",
+                "Ask for the calculation and a supporting record.", [question.hi if hi else question.en])
     if req.lang == "hi-IN":
         if meters.outcome == "conceding":
             reply = (
@@ -477,9 +524,26 @@ def start_rehearsal(req: RehearseStartRequest) -> RehearseTurnResponse:
         audio_base64=audio_b64,
         audio_mime=audio_mime,
         meters=None,
-        coach_tip="Stay calm, avoid accusations, and ask for a specific itemized breakdown or brand/spec.",
+        coach_tip="Ask for the calculation in writing. Keep personal details out of your reply.",
         suggested_replies=suggested,
         telemetry=events,
+    )
+
+
+def _grounded_reply(text: str, row_amount: str | None) -> bool:
+    """Only an exact INR citation of this row can introduce figures into speech."""
+    text = normalize_indic_digits(text)
+    amount = parse_inr(row_amount)
+    if re.search(r"[+−-]\s*(?:₹|INR|Rs\.?)", text, re.I):
+        return False
+    if amount is not None and amount >= 0:
+        def check(match: re.Match[str]) -> str:
+            return "" if parse_inr(match[1]) == amount else match[0]
+
+        text = re.sub(r"(?<!\w)(?:₹|INR|Rs\.?)\s*(\d(?:[\d,]*\d)?(?:\.\d{1,2})?)(?!\w|[.,]\d)", check, text, flags=re.I)
+    return not re.search(
+        r"[\d₹$£€¥%]|\b(?:rs|inr|usd|rupees?|dollars?|hundred|thousand|lakh|crore)s?\b|रुप[यए]|हज़ार|हजार|लाख|करोड़|सौ",
+        text, re.I,
     )
 
 
@@ -522,7 +586,9 @@ def step_rehearsal(req: RehearseTurnRequest) -> RehearseTurnResponse:
         f"'{req.row_description}' (₹{req.row_amount or 'unspecified'}, issue: {req.flag_label}).\n"
         f"BEHAVIOR FOR THIS TURN: {behavior_directive}\n"
         f"{lang_rule}\n"
-        "Keep reply under 2 short sentences (<= 220 characters). Never invent fake market statistics."
+        "Keep reply under 2 short sentences (<= 220 characters). Never invent fake market statistics. "
+        "Avoid numbers. If necessary cite only the original charge using ₹ and digits. Never invent a discount. "
+        "Discuss billing only. No medical, insurance coverage, customs or legal advice. Never request personal details."
     )
 
     messages: list[dict[str, str]] = [{"role": "system", "content": system_msg}]
@@ -568,11 +634,7 @@ def step_rehearsal(req: RehearseTurnRequest) -> RehearseTurnResponse:
         )
 
     fallback_reply, tip, chips = _fixture_vendor_reply(req, meters)
-    allowed_row_amounts = set()
-    parsed_row_amt = parse_inr(req.row_amount)
-    if parsed_row_amt is not None:
-        allowed_row_amounts.add(abs(parsed_row_amt).quantize(parsed_row_amt.__class__("0.01")))
-    ungrounded_price = any(amt not in allowed_row_amounts for amt in extract_currency_amounts(reply_text))
+    ungrounded_price = not _grounded_reply(reply_text, req.row_amount)
     if not reply_text or not is_valid_tts_script(reply_text, req.lang) or ungrounded_price:
         if ungrounded_price:
             events.append(
@@ -700,6 +762,7 @@ def speak_verdict(
             en_script,
             lang,
             source_lang="en-IN",
+            spoken_verdict=True,
             mode="formal",
             events=events,
         )

@@ -204,6 +204,37 @@ def test_rejected_translation_never_speaks_english_as_bengali(offline_sdk, monke
     offline_sdk.text_to_speech.convert.assert_not_called()
 
 
+@pytest.mark.parametrize(("lang", "output"), [
+    ("mr-IN", "18880 रुपये. फरक ₹401 आहे."),
+    ("kn-IN", "18880ರ ಅಂದಾಜು. ವ್ಯತ್ಯಾಸ 400 ರೂಪಾಯಿಗಳು."),
+])
+def test_spoken_verdict_rejects_drift_or_missing_unit(offline_sdk, monkeypatch, lang, output):
+    original = "The estimate is ₹18880. The difference is ₹400."
+    monkeypatch.setattr(r_mod, "build_verdict_script", lambda *a, **kw: original)
+    offline_sdk.text.translate.return_value.translated_text = output
+    result = r_mod.speak_verdict(Quote(), [], "ok", [], lang=lang)
+    assert offline_sdk.text.translate.call_args.kwargs["input"] == (
+        "The estimate is 18880 rupees. The difference is 400 rupees."
+    )
+    assert (result.script, result.source) == (original, "abstain")
+    offline_sdk.text_to_speech.convert.assert_not_called()
+
+
+def test_spoken_currency_preserves_paise_and_signed_amounts(offline_sdk):
+    original = "Total ₹18,880.25. Credit ₹-400."
+    output = "ಒಟ್ಟು 18880.25 ರೂಪಾಯಿ. ಕ್ರೆಡಿಟ್ -400 ರೂಪಾಯಿ."
+    offline_sdk.text.translate.return_value.translated_text = output
+    assert translate_text(original, "kn-IN", spoken_verdict=True) == (output, "live")
+    assert offline_sdk.text.translate.call_args.kwargs["input"] == "Total 18,880.25 rupees. Credit -400 rupees."
+
+
+def test_punjabi_dotted_unit_needs_exact_amounts(offline_sdk):
+    source = "Estimate ₹18880. Difference ₹400."
+    for unit, amount, expected in [("ਰੁ.", 400, "live"), ("ਰੁ.", 401, "abstain"), ("ਰੁਕੋ", 400, "abstain")]:
+        offline_sdk.text.translate.return_value.translated_text = f"18880 ਰੁ. ਅਨੁਮਾਨਿਤ ਹਨ। ਫ਼ਰਕ {amount} {unit} ਹੈ।"
+        assert translate_text(source, "pa-IN", spoken_verdict=True)[1] == expected
+
+
 def test_long_scripts_are_never_silently_cut(offline_sdk):
     text = "Check this charge. " * 110 + "₹400"
     assert translate_text(text, "bn-IN") == (text, "abstain")
@@ -217,5 +248,38 @@ def test_empty_audio_never_counts_as_live_success(offline_sdk):
     events = []
     assert r_mod._synthesize_tts("Check ₹400", "en-IN", "garage", events) == (None, None)
     assert events[-1].source == "abstain"
+
+
+def test_dotted_indic_abbreviations_reject_unrelated_words_and_accept_oblique_forms(offline_sdk):
+    from decimal import Decimal
+    from app.numbers import extract_currency_amounts
+
+    # Unrelated Devanagari word starting with 'रु' must not pass as a rupee unit
+    assert extract_currency_amounts("400 रुकिए") == []
+    assert extract_currency_amounts("400 रु. और 18,880 रुपये") == [Decimal("400"), Decimal("18880")]
+    assert extract_currency_amounts("400 रुपीज आणि 18,880 रुपयांचा फरक") == [Decimal("400"), Decimal("18880")]
+    assert extract_currency_amounts("400 రూపాయి 18,880 రూపాయలు") == [Decimal("400"), Decimal("18880")]
+    assert extract_currency_amounts("400 ਰੁਪਿਆਂ 18,880 ਰੁਪਏ") == [Decimal("400"), Decimal("18880")]
+
+    # Leading-minus rupee format (-₹400) expands cleanly for spoken verdicts
+    offline_sdk.text.translate.return_value.translated_text = "क्रेडिट -400 रुपये."
+    out, src = translate_text("Credit -₹400.", "mr-IN", spoken_verdict=True)
+    assert src == "live"
+    assert offline_sdk.text.translate.call_args.kwargs["input"] == "Credit -400 rupees."
+
+    # Verdict copy formats Indian comma grouping and uses clear 'Request' wording (avoids literal 'Ask for' calques)
+    from app.math_engine import build_verdict_text
+    from app.schemas import LineItem, MathFinding
+    q = Quote(
+        vendor_type="garage",
+        line_items=[LineItem(id="r1", description="Clutch", amount=Decimal("18480"))],
+        total_stated=Decimal("18880"),
+    )
+    mf = [MathFinding(code="SUBTOTAL_MISMATCH", severity="red", expected=Decimal("18480"), actual=Decimal("18880"), delta=Decimal("400"), message="diff")]
+    verdict = build_verdict_text(q, mf, "issues", [], lang="en-IN")
+    assert "₹18,880" in verdict and "₹400" in verdict
+    assert "stated estimate total" in verdict.lower()
+    assert "request a corrected bill" in verdict.lower()
+
 
 
