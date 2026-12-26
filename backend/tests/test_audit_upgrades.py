@@ -156,6 +156,7 @@ def test_proxy_safe_rate_limit_and_global_circuit_breaker(monkeypatch):
     monkeypatch.setattr(settings, "bhaav_mode", "live")
     monkeypatch.setattr(settings, "max_uploads_per_ip_per_day", 5)
     monkeypatch.setattr(settings, "max_daily_live_requests", 2)
+    monkeypatch.setattr(settings, "max_daily_provider_calls", 10)
     monkeypatch.setattr(settings, "trusted_proxy_ips", "10.0.0.1")
 
     req1 = SimpleNamespace(client=SimpleNamespace(host="10.0.0.1"), headers={"x-forwarded-for": "1.2.3.4"})
@@ -350,6 +351,7 @@ def test_n2_no_raw_gstin_in_schema_quote_extract_cache_or_smoke(monkeypatch, tmp
     settings = get_settings()
     monkeypatch.setattr(settings, "bhaav_mode", "live")
     monkeypatch.setattr(settings, "sarvam_api_key", "test-key")
+    monkeypatch.setattr(settings, "max_daily_provider_calls", 10)
     monkeypatch.setattr(type(settings), "cache_dir", property(lambda self: tmp_path / "cache"))
     monkeypatch.setattr(type(settings), "raw_fixtures_dir", property(lambda self: tmp_path / "raw"))
 

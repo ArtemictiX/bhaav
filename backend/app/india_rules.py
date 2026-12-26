@@ -4,6 +4,7 @@ import re
 from decimal import Decimal
 
 from app.schemas import Quote, RowFlag, RuleFinding
+from app.sectors import PROMPTS, sector_checks
 
 _GST_KEYWORDS = ("gst", "cgst", "sgst", "igst")
 
@@ -104,6 +105,17 @@ def audit_india_rules(quote: Quote, row_flags: list[RowFlag] | None = None) -> l
     """
     findings: list[RuleFinding] = []
     row_flags = row_flags or []
+    if checks := sector_checks(quote):
+        for item in quote.line_items:
+            key = checks.get(item.id)
+            if key:
+                findings.append(RuleFinding(
+                    code=key.upper(), severity="amber", row_ids=[item.id],
+                    title=item.description, message=PROMPTS[key].en,
+                    action="Check the package terms or an itemised bill." if quote.vendor_type == "hospital"
+                           else "Compare with the freight quote and supporting receipts." if quote.vendor_type in {"import", "export"}
+                           else "Request a written breakdown and check it against the agreed scope.",
+                ))
 
     gst_lines = [
         t for t in quote.tax_lines
@@ -295,7 +307,7 @@ def audit_india_rules(quote: Quote, row_flags: list[RowFlag] | None = None) -> l
         and any(k in item.description.lower() for k in ("misc", "consumables", "sundries", "lump sum", "lumpsum"))
     ]
     itemized_rows = sorted(set(lump_flag_rows + misc_fee_rows))
-    if itemized_rows:
+    if itemized_rows and quote.vendor_type not in {"import", "export", "hospital"}:
         findings.append(
             RuleFinding(
                 code="CONSUMER_ITEMIZED_RIGHT",

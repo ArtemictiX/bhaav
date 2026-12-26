@@ -1,0 +1,92 @@
+{
+  "document_type": "invoice",
+  "vendor_type": "import",
+  "line_items": [
+    {
+      "id": "r1",
+      "description": "Ocean freight",
+      "quantity": null,
+      "unit": null,
+      "rate": null,
+      "amount": "146000.00",
+      "item_type": "fee",
+      "raw_text": null,
+      "readable": true,
+      "confidence": null,
+      "bbox_norm": [
+        0.062,
+        0.2736842105263158,
+        0.938,
+        0.312280701754386
+      ]
+    },
+    {
+      "id": "r2",
+      "description": "Customs duty",
+      "quantity": null,
+      "unit": null,
+      "rate": null,
+      "amount": "96000.00",
+      "item_type": "fee",
+      "raw_text": null,
+      "readable": true,
+      "confidence": null,
+      "bbox_norm": [
+        0.062,
+        0.32456140350877194,
+        0.938,
+        0.3631578947368421
+      ]
+    },
+    {
+      "id": "r3",
+      "description": "Storage days",
+      "quantity": "5.00",
+      "unit": null,
+      "rate": "4500.00",
+      "amount": "18000.00",
+      "item_type": "fee",
+      "raw_text": null,
+      "readable": true,
+      "confidence": null,
+      "bbox_norm": [
+        0.062,
+        0.37543859649122807,
+        0.938,
+        0.41403508771929826
+      ]
+    },
+    {
+      "id": "r4",
+      "description": "Agency fee",
+      "quantity": null,
+      "unit": null,
+      "rate": null,
+      "amount": "12000.00",
+      "item_type": "fee",
+      "raw_text": null,
+      "readable": true,
+      "confidence": null,
+      "bbox_norm": [
+        0.062,
+        0.4263157894736842,
+        0.938,
+        0.4649122807017544
+      ]
+    }
+  ],
+  "subtotal_stated": "272000.00",
+  "tax_lines": [],
+  "discount": null,
+  "total_stated": "272000.00",
+  "gstin_present": null,
+  "gstin_valid": null,
+  "composition_declared": null,
+  "terms": {
+    "warranty": null,
+    "timeline": null,
+    "payment": null,
+    "old_parts": null
+  },
+  "language": "en-IN"
+}

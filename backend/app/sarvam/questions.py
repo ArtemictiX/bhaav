@@ -9,6 +9,7 @@ from typing import Literal
 from fastapi import HTTPException
 
 from app.config import get_settings
+from app.sectors import PROMPTS, SECTORS
 from app.numbers import extract_currency_amounts
 from app.sarvam.client import get_client, request_options, strip_json_fences
 from app.schemas import MathFinding, Question, Quote, QuoteFlag, RowFlag, TelemetryEvent
@@ -122,7 +123,12 @@ def template_questions(
         name = names.get(rf.row_id)
         if not name or rf.row_id in duplicates or rf.label in {"clear", "abstain", "unreadable", "uncertain"}:
             continue
-        if settlement:
+        if rf.label in PROMPTS:
+            prompt = PROMPTS[rf.label]
+            qs.append(Question(row_id=rf.row_id, text_en=f"{name} — {prompt.en}",
+                               text_local=f"{name} — {prompt.hi if lang == 'hi-IN' else prompt.en}",
+                               lang=lang, source="template"))
+        elif settlement:
             en = f"Could you share the itemized receipt for ‘{name}’ and explain the deduction from my deposit?"
             hi = f"‘{name}’ की रसीद और मेरी जमा राशि से इस कटौती का हिसाब साझा कर सकते हैं?"
             qs.append(Question(row_id=rf.row_id, text_en=en,
@@ -209,11 +215,13 @@ def generate_questions(
 ) -> list[Question]:
     settings = get_settings()
     flagged_rows = [
-        rf for rf in row_flags if rf.label not in {"clear", "unreadable", "abstain"}
+        rf for rf in row_flags if rf.label not in {"clear", "unreadable", "abstain", "check_negative"}
     ]
     if not math_findings and not flagged_rows and not quote_flags:
         return []
 
+    if quote.vendor_type in SECTORS or any(f.code in {"NEGATIVE_AMOUNT_REVIEW", "DISCOUNT_CONFLICT"} for f in math_findings):
+        return template_questions(quote, math_findings, row_flags, quote_flags, lang=lang)
     if settings.bhaav_mode == "fixture" or not settings.key_configured:
         qs = template_questions(quote, math_findings, row_flags, quote_flags, lang=lang)
         if events is not None:

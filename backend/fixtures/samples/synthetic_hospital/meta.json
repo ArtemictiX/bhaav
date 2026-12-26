@@ -1,0 +1,6 @@
+{
+  "title": "Hospital bill",
+  "description": "Check package inclusions and an advance payment.",
+  "vendor_type": "hospital",
+  "synthetic": true
+}

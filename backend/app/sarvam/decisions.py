@@ -9,6 +9,8 @@ from typing import Any
 from fastapi import HTTPException
 
 from app.config import get_settings
+from app.math_engine import is_ambiguous_negative_item
+from app.sectors import PROMPTS, SECTORS, sector_checks
 from app.sarvam.client import get_client, request_options, strip_json_fences
 from app.schemas import DecisionSource, MathFinding, Quote, QuoteFlag, RowFlag, TelemetryEvent
 from app.telemetry import make_event
@@ -290,7 +292,7 @@ def _build_audit_state(quote: Quote, math_findings: list[MathFinding]) -> str:
 def _build_audit_questions(quote: Quote) -> dict[str, dict[str, Any]]:
     questions: dict[str, dict[str, Any]] = {}
     for item in quote.line_items[:MAX_ROWS_PER_BATCH]:
-        if not item.readable:
+        if item.item_type == "discount" or not item.readable or is_ambiguous_negative_item(item):
             continue
         questions[f"{item.id}_flag"] = {
             "type": "choice",
@@ -334,8 +336,24 @@ def map_decisions_to_flags(
             for rid in f.row_ids:
                 red_math_by_row.setdefault(rid, f)
 
+    checks = sector_checks(quote)
     row_flags: list[RowFlag] = []
     for index, item in enumerate(quote.line_items):
+        if is_ambiguous_negative_item(item):
+            row_flags.append(
+                RowFlag(
+                    row_id=item.id,
+                    label="check_negative",
+                    severity="amber",
+                    message=(
+                        "Negative figure on a charge row — confirm on the bill whether it is "
+                        "a credit/discount, a struck-out line, or a misread positive charge."
+                    ),
+                    source="deterministic",
+                )
+            )
+            continue
+
         if not item.readable:
             row_flags.append(
                 RowFlag(
@@ -363,6 +381,23 @@ def map_decisions_to_flags(
                     source="deterministic",
                 )
             )
+            continue
+
+        if item.item_type == "discount":
+            row_flags.append(RowFlag(
+                row_id=item.id, label="abstain", severity="grey",
+                message="Credit or discount. Verify it against the summary.", source="deterministic",
+            ))
+            continue
+
+        if quote.vendor_type in SECTORS or item.id in checks:
+            key = checks.get(item.id)
+            row_flags.append(RowFlag(
+                row_id=item.id, label=key or "abstain",
+                severity="amber" if key else "grey",
+                message=PROMPTS[key].en if key else "Arithmetic only. Check the supporting document.",
+                source="deterministic",
+            ))
             continue
 
         if index >= MAX_ROWS_PER_BATCH:
@@ -459,6 +494,9 @@ def map_decisions_to_flags(
                     source=src,
                 )
             )
+
+    if quote.vendor_type in SECTORS:
+        return row_flags, []
 
     quote_checks = [
         ("missing_warranty", "Missing warranty", "No warranty or workmanship guarantee stated."),

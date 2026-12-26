@@ -3,9 +3,23 @@ from __future__ import annotations
 import unicodedata
 from decimal import ROUND_HALF_UP, Decimal
 
-from app.math_engine import _mismatch
+from app.math_engine import (
+    _mismatch,
+    audit_math,
+    is_ambiguous_negative_item,
+    is_ambiguous_negative_tax,
+    resolve_quote_discount,
+)
 from app.numbers import quantize_inr as _q
-from app.schemas import CompareResult, DiffFinding, LineItem, Quote
+from app.schemas import CompareResult, DiffFinding, LineItem, Quote, ServiceRequest
+from app.sectors import resolve_sector, sector_checks
+
+
+def _effective_row_amount(row: LineItem) -> Decimal | None:
+    if row.amount is None:
+        return None
+    amt = _q(row.amount)
+    return -abs(amt) if row.item_type == "discount" else amt
 
 
 def _percent(delta: Decimal, base: Decimal) -> Decimal | None:
@@ -43,9 +57,29 @@ def _reconcile(doc: Quote, name: str, findings: list[DiffFinding]) -> tuple[Deci
          if i.item_type not in {"tax", "discount"} and i.amount is not None), zero
     )
     taxes = sum((_q(t.amount) for t in doc.tax_lines if t.amount is not None), zero)
-    computed = _q(subtotal + taxes - _q(doc.discount or zero))
+    effective_discount, row_discount, disc_conflict, disc_unreadable = resolve_quote_discount(doc)
+    if disc_conflict or disc_unreadable:
+        findings.append(DiffFinding(
+            code="DISCOUNT_CONFLICT", severity="red",
+            description=f"{name} discount",
+            message=(
+                f"{name} has conflicting line-item and summary discounts. "
+                "Confirm which discount applies before comparing totals."
+            ),
+        ))
+    discount = effective_discount if effective_discount is not None else zero
+    computed = _q(subtotal + taxes - discount)
+    expected_subtotal = subtotal
+    if (
+        row_discount > 0
+        and not disc_conflict
+        and not disc_unreadable
+        and doc.subtotal_stated is not None
+        and not _mismatch(_q(subtotal - row_discount), _q(doc.subtotal_stated))
+    ):
+        expected_subtotal = _q(subtotal - row_discount)
     for label, stated, expected in (
-        ("subtotal", doc.subtotal_stated, subtotal),
+        ("subtotal", doc.subtotal_stated, expected_subtotal),
         ("total", doc.total_stated, computed),
     ):
         if stated is not None and _mismatch(expected, _q(stated)):
@@ -57,12 +91,65 @@ def _reconcile(doc: Quote, name: str, findings: list[DiffFinding]) -> tuple[Deci
     return (_q(doc.total_stated) if doc.total_stated is not None else computed), computed
 
 
-def compare_quotes(estimate: Quote, final_bill: Quote) -> CompareResult:
+def _checked_amount(doc: Quote) -> Decimal | None:
+    charges = [i for i in doc.line_items if i.item_type not in {"discount", "tax"}]
+    if not charges or len({i.id for i in doc.line_items}) != len(doc.line_items):
+        return None
+    if any(not i.readable or i.amount is None or not _tokens(i.description) or i.item_type == "tax"
+           for i in doc.line_items) or any(t.amount is None for t in doc.tax_lines):
+        return None
+    resolved, _ = resolve_sector(doc)
+    findings, _ = audit_math(resolved)
+    conflicts: list[DiffFinding] = []
+    amount, _ = _reconcile(resolved, "Document", conflicts)
+    if conflicts or findings or amount <= 0:
+        return None
+    return amount
+
+
+def prepare_service_note(req: ServiceRequest) -> dict[str, str]:
+    quote, _ = resolve_sector(req.quote)
+    base = _checked_amount(quote)
+    if base is None:
+        raise ValueError("Check the items, taxes and totals before setting a spending limit.")
+    ceiling = _q(base + req.extra_limit)
+    checks = sector_checks(quote)
+    unclear = [str(idx) for idx, row in enumerate(quote.line_items, 1)
+               if row.item_type not in {"discount", "tax"} and (row.id in checks or
+                   any(term in row.description.casefold() for term in
+                       ("service charge", "labour", "labor", "misc", "handling", "lump sum", "extra")))]
+    parts = [f"I have ₹{base} from this estimate. Please confirm in writing what it includes, with any fees and tax."]
+    if unclear:
+        noun = "line" if len(unclear) == 1 else "lines"
+        parts.append(f"Please itemise the charges on {noun} " + ", ".join(unclear) + ".")
+    parts.append(f"Please ask me before adding anything new or if the total will exceed ₹{ceiling}.")
+    if req.ready_by:
+        parts.append(f"Can you finish by {req.ready_by} on the service day? Please tell me about delays.")
+    else:
+        parts.append("When will it be ready?")
+    parts.append("Please send the agreed details and any changes to both billing and me.")
+    return {"baseline": str(base), "ceiling": str(ceiling), "message": " ".join(parts)}
+
+
+def compare_quotes(estimate: Quote, final_bill: Quote, extra_limit: Decimal | None = None) -> CompareResult:
     """Deterministic Job Card / Estimate vs Final Bill diff engine (zero LLM)."""
     for name, doc in (("estimate", estimate), ("final bill", final_bill)):
+        if any(is_ambiguous_negative_item(i) for i in doc.line_items):
+            raise ValueError(
+                f"Cannot compare yet. Confirm negative amounts on the {name} as either a credit/discount or a positive charge."
+            )
+        if any(is_ambiguous_negative_tax(t) for t in doc.tax_lines):
+            raise ValueError(f"Cannot compare yet. Confirm negative tax figures on the {name}.")
+        if (doc.subtotal_stated is not None and doc.subtotal_stated < 0) or (
+            doc.total_stated is not None and doc.total_stated < 0
+        ):
+            raise ValueError(f"Cannot compare yet. Confirm negative totals on the {name}.")
         items = [i for i in doc.line_items if i.item_type not in {"tax", "discount"}]
         if not items or any(not i.readable or i.amount is None or not _tokens(i.description) for i in items):
             raise ValueError(f"Cannot compare yet. Check missing descriptions or amounts on the {name}.")
+        discount_rows = [i for i in doc.line_items if i.item_type == "discount"]
+        if any(not i.readable or i.amount is None or not _tokens(i.description) for i in discount_rows):
+            raise ValueError(f"Cannot compare yet. Check missing discount or credit amounts on the {name}.")
         if any(t.amount is None for t in doc.tax_lines):
             raise ValueError(f"Enter the missing tax amount on the {name}.")
     findings: list[DiffFinding] = []
@@ -78,12 +165,12 @@ def compare_quotes(estimate: Quote, final_bill: Quote) -> CompareResult:
             if e_row.id in used_est_ids:
                 continue
             score = _similarity(e_row.description, f_row.description)
-            if score > best_score or (score == best_score and e_row.amount == f_row.amount):
+            if score > best_score or (score == best_score and _effective_row_amount(e_row) == _effective_row_amount(f_row)):
                 best_score = score
                 best_match = e_row
 
         if best_match is None or best_score < 0.65:
-            amt = _q(f_row.amount) if f_row.amount is not None else None
+            amt = _effective_row_amount(f_row)
             findings.append(
                 DiffFinding(
                     code="UNAPPROVED_NEW_ITEM",  # Legacy API code, approval is unknown.
@@ -133,9 +220,9 @@ def compare_quotes(estimate: Quote, final_bill: Quote) -> CompareResult:
             )
 
         # Price creep check
-        if best_match.amount is not None and f_row.amount is not None:
-            e_amt = _q(best_match.amount)
-            f_amt = _q(f_row.amount)
+        e_amt = _effective_row_amount(best_match)
+        f_amt = _effective_row_amount(f_row)
+        if e_amt is not None and f_amt is not None:
             delta = _q(f_amt - e_amt)
             if delta != 0:
                 pct = _percent(delta, e_amt)
@@ -162,7 +249,7 @@ def compare_quotes(estimate: Quote, final_bill: Quote) -> CompareResult:
         if item.id not in used_est_ids:
             findings.append(DiffFinding(
                 code="ESTIMATE_ONLY", severity="amber", estimate_row_id=item.id,
-                description=item.description, estimate_amount=item.amount,
+                description=item.description, estimate_amount=_effective_row_amount(item),
                 message="Estimate item has no matching final row. Check for a rename or removal.",
             ))
 
@@ -200,7 +287,28 @@ def compare_quotes(estimate: Quote, final_bill: Quote) -> CompareResult:
         if findings:
             summary += " Review line item changes."
 
+    # A lower price on another line can mask new work. Never infer permission from a net delta.
+    changed = {f.final_row_id for f in findings
+               if f.code in {"UNAPPROVED_NEW_ITEM", "QTY_INCREASE", "PRICE_CREEP"}}
+    scope_rows = [idx for idx, item in enumerate(final_bill.line_items, 1)
+                  if item.id in changed and item.item_type not in {"discount", "tax"}]
+    limit = over = None
+    question = []
+    if extra_limit is not None and not conflict:
+        base, billed = _checked_amount(estimate), _checked_amount(final_bill)
+        if base is not None and billed is not None:
+            limit = _q(base + extra_limit)
+            over = max(Decimal("0.00"), _q(billed - limit))
+            if over:
+                question.append(f"The bill is ₹{over} above my ₹{limit} review limit. Please explain the difference.")
+    if scope_rows:
+        refs = ", ".join(map(str, scope_rows))
+        noun = "line" if len(scope_rows) == 1 else "lines"
+        question.append(f"Could you match final bill {noun} {refs} to the original order and share any approval for changes?")
     return CompareResult(
+        review_limit=str(limit) if limit is not None else None,
+        above_limit=str(over) if over is not None else None,
+        scope_rows=scope_rows, billing_question=" ".join(question) or None,
         estimate_total=est_total,
         final_total=fin_total,
         estimate_computed=est_computed,

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from app.math_engine import subtotal_conflicts_with_matching_total
+from app.sectors import PROMPTS, SECTORS
 from app.schemas import (
     MathFinding, Quote, QuoteFlag, RowFlag, RuleFinding,
     WhatsAppComposer, WhatsAppConcern, WhatsAppText,
@@ -102,10 +103,15 @@ def build_whatsapp_composer(
         if len(points) >= 5:
             break
         item = row_map.get(rf.row_id)
-        if not item or rf.row_id in duplicates or rf.label in {"clear", "abstain", "unreadable", "uncertain"}:
+        if not item or rf.row_id in duplicates or rf.label in {"clear", "abstain", "unreadable", "uncertain", "check_negative"}:
             continue
         desc = item.description
         amt_s = f" (₹{item.amount})" if item and item.amount is not None else ""
+        if rf.label in PROMPTS:
+            prompt = PROMPTS[rf.label]
+            prefix = f"{desc}{amt_s} — "
+            add(f"row:{rf.row_id}:{rf.label}", prefix + prompt.en, prefix + prompt.hi, prefix + prompt.hinglish)
+            continue
         if settlement:
             add(
                 f"row:{rf.row_id}:{rf.label}",
@@ -190,6 +196,17 @@ def build_whatsapp_composer(
                 en="Hi, thank you for sharing the deposit settlement. Could you clarify the deductions?",
                 hi="नमस्ते, जमा राशि का हिसाब भेजने के लिए धन्यवाद। कृपया कटौतियाँ स्पष्ट कर दें।",
                 hinglish="Hi, deposit settlement share karne ke liye thanks. Deductions clarify kar dijiye.",
+            ),
+            points=points,
+        )
+
+    if quote.vendor_type in SECTORS:
+        en, hi = SECTORS[quote.vendor_type]
+        return WhatsAppComposer(
+            opener=WhatsAppText(
+                en=f"Hi, could you share the itemised breakdown for the {en}?",
+                hi=f"नमस्ते, कृपया {hi} का मदवार विवरण भेज सकते हैं?",
+                hinglish=f"Hi, {en} ka item-wise breakdown bhej dijiye.",
             ),
             points=points,
         )

@@ -4,7 +4,7 @@ import json
 import math
 import re
 import time
-from typing import Any
+from typing import Any, get_args
 
 import httpx
 from fastapi import HTTPException
@@ -15,6 +15,7 @@ from app.numbers import parse_inr, parse_percent, parse_quantity
 from app.sarvam.client import get_client, request_options
 from app.schemas import ItemType, LineItem, Quote, QuoteTerms, TaxLine, TelemetryEvent, VendorType
 from app.telemetry import make_event
+from app.sectors import has_trade_signal
 
 EXTRACT_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -25,9 +26,10 @@ EXTRACT_SCHEMA: dict[str, Any] = {
         },
         "vendor_type": {
             "type": "string",
-            "enum": ["garage", "contractor", "landlord", "caterer", "lab", "other"],
-            "description": "Category of service provider. Do NOT include any names or phone numbers.",
+            "enum": list(get_args(VendorType)),
+            "description": "Use a specific sector only if the document identifies it. Use other for unclear or mixed bills. Do not guess shipment direction.",
         },
+        "currency": {"type": "string", "description": "ISO currency of the charged amounts, MIXED if multiple, UNKNOWN if absent."},
         "language": {
             "type": "string",
             "description": "Primary language code or name if obvious (e.g. en-IN, hi-IN).",
@@ -78,14 +80,56 @@ EXTRACT_SCHEMA: dict[str, Any] = {
     },
 }
 
-_VALID_VENDORS = {"garage", "contractor", "landlord", "caterer", "lab", "other"}
+_VALID_VENDORS = set(get_args(VendorType))
+
+_FOREIGN_MONEY = re.compile(
+    r"[$€£¥₩₽฿₱₫₺৳]|(?<![a-z])(?:USD|EUR|GBP|AED|SGD|JPY|CNY|RMB|HKD|CAD|AUD|NZD|"
+    r"CHF|SAR|QAR|KWD|OMR|BHD|MYR|THB|BDT|PKR|LKR|NPR|KRW|ZAR|RUB|IDR|VND|PHP)(?![a-z])",
+    re.I,
+)
+
+
+def _check_currency(payload: dict[str, Any]) -> None:
+    currency = str(payload.get("currency") or "").strip().upper()
+    trade = str(payload.get("vendor_type") or "").strip().lower() in {"import", "export"}
+    signals = [str(payload.get("document_type") or "")]
+    signals.extend(str(row.get("description") or "") for row in payload.get("line_items") or [] if isinstance(row, dict))
+    trade = trade or has_trade_signal(signals)
+    # Check before the INR parser can discard a conflicting marker on a single charge.
+    values = [payload.get(k) for k in ("subtotal", "total", "discount")]
+    for key in ("line_items", "tax_lines"):
+        for row in payload.get(key) or []:
+            if isinstance(row, dict):
+                values.extend(row.get(k) for k in (
+                    "currency", "description", "raw_text", "label", "rate", "amount", "taxable_base", "unit",
+                ))
+    if (currency not in {"", "INR", "₹", "RS", "RS.", "UNKNOWN"}
+            or (trade and currency in {"", "UNKNOWN"})
+            or any(_FOREIGN_MONEY.search(str(value)) for value in values if value)):
+        raise RuntimeError("Check the billing currency. Enter only confirmed INR amounts in one ledger.")
+
+_DISCOUNT_RE = re.compile(
+    r"(?i)(?:\b(?:discount|rebate|concession|credit\s+note|refund|cashback|buyback|waiver)\b"
+    r"|(?:^|\s)credit$"
+    r"|\bless\s*:|\bless\s+(?:advance|deposit|discount|credit|old\s+part)\b"
+    r"|\badvance\s+(?:paid|received|adjusted)\b"
+    r"|\bexchange\s+credit\b|\bold\s+part\s+credit\b|\badjustment\s+credit\b)"
+)
 
 
 def infer_item_type(description: str, raw_text: str | None = None) -> ItemType:
     text = f"{description} {raw_text or ''}".lower()
     if re.fullmatch(r"(?:output\s+)?(?:[cis]?gst|vat|tax)(?:\s*(?:@|at)?\s*\d+(?:\.\d+)?\s*%?)?", description.strip(), re.I):
         return "tax"
-    if any(k in text for k in ("discount", "rebate", "less:", "concession")):
+    # A credit instrument or a refund processing fee is not a deduction.
+    label = (description.strip() or (raw_text or "").strip()).casefold()
+    if re.search(r"\b(?:no|without|before|excluding)\s+(?:discount|refund|credit|rebate|cashback|waiver|concession|buyback)\b", label):
+        return "other"
+    if re.search(r"\b(?:letter of credit|credit card|credit insurance|credit facility|credit period)\b", label):
+        return "fee" if re.search(r"\b(?:fees?|charges?|commission)\b", label) else "other"
+    if re.search(r"\b(?:refund|credit|discount|waiver|rebate|cashback|concession|buyback)\b.*\b(?:fees?|charges?|commission|processing)\b", label):
+        return "fee"
+    if _DISCOUNT_RE.search(label):
         return "discount"
     if any(k in text for k in ("labour", "labor", "mazdoori", "fitting", "installation", "service charge", "workmanship")):
         return "labour"
@@ -170,6 +214,8 @@ _PRIVATE_KEYS = {key.replace("_", "") for key in _PII_KEYS} | {
     "gstinumber", "gstinnumber", "gstinno", "mobilenumber", "emailaddress",
     "bankaccountnumber", "registrationnumber", "vehicleno", "billingaddress",
     "shippingaddress", "customerphone", "vendorphone", "upiid", "pan", "aadhaar",
+    "patientname", "patientid", "uhid", "mrn", "diagnosis", "clinicalnotes", "policynumber",
+    "insuranceid", "claimnumber", "shipmentid", "containernumber", "billoflading", "airwaybill",
 }
 _RTO_PREFIXES = (
     "AN|AP|AR|AS|BR|CG|CH|DD|DL|DN|GA|GJ|HP|HR|JH|JK|KA|KL|LA|LD|"
@@ -212,9 +258,10 @@ def normalize_extracted_payload(
         stray_gstin = payload.get("gstin")
         raw_gstin_present = True if (isinstance(stray_gstin, str) and stray_gstin.strip()) else None
 
+    _check_currency(payload)
     payload = strip_pii_fields(payload)
     vendor_raw = str(payload.get("vendor_type") or "other").lower().strip()
-    vendor_type: VendorType = vendor_raw if vendor_raw in _VALID_VENDORS else "other"  # type: ignore[assignment]
+    vendor_type: VendorType = vendor_raw if vendor_raw in _VALID_VENDORS and vendor_raw != "general" else "other"  # type: ignore[assignment]
     ann_rows = annotations.get("line_items") if isinstance(annotations, dict) else None
 
     line_items: list[LineItem] = []
@@ -227,7 +274,13 @@ def normalize_extracted_payload(
         rate = parse_inr(raw.get("rate"))
         amt = parse_inr(raw.get("amount"))
         unit = str(raw.get("unit")).strip() if raw.get("unit") not in (None, "") else None
-        readable = bool(desc) and (amt is not None or rate is not None)
+        item_type = infer_item_type(desc, raw_text)
+        # Preserve OCR signed figures, but require review before trusting negative non-discount charges.
+        ambiguous_negative = (
+            (item_type == "discount" and qty is not None and qty < 0)
+            or (item_type != "discount" and any(v is not None and v < 0 for v in (amt, rate, qty)))
+        )
+        readable = bool(desc) and (amt is not None or rate is not None) and not ambiguous_negative
         ann_entry = ann_rows[idx - 1] if isinstance(ann_rows, list) and (idx - 1) < len(ann_rows) else None
         conf, bbox = _extract_row_annotation(ann_entry)
         line_items.append(
@@ -238,7 +291,7 @@ def normalize_extracted_payload(
                 unit=unit,
                 rate=rate,
                 amount=amt,
-                item_type=infer_item_type(desc, raw_text),
+                item_type=item_type,
                 raw_text=raw_text or (desc if not readable else None),
                 readable=readable,
                 confidence=conf,
@@ -315,7 +368,7 @@ def run_extract(
             "and BHAAV_MODE=live, or pick a preloaded sample."
         )
 
-    cache_key = demo_cache_key(image_bytes, sample_id, "sarvam-vision", f"extract_{settings.extract_mode}_v1")
+    cache_key = demo_cache_key(image_bytes, sample_id, "sarvam-vision", f"extract_{settings.extract_mode}_v2")
     cached = cache_get(cache_key) if cache_key else None
     if cached is not None:
         if events is not None:
@@ -335,7 +388,8 @@ def run_extract(
             output_format="json",
             mode=settings.extract_mode,
             instructions=(
-                "Extract quote/estimate line items, taxes, totals, and terms. "
+                "Extract billing charges, taxes, totals, terms and currency only. Exclude diagnoses, "
+                "patient details, clinical notes, policy and shipment identifiers. "
                 "Set gstin_present as a boolean only. Do NOT extract GSTIN strings, personal names, "
                 "phone numbers, addresses, vehicle numbers, or bank/account numbers."
             ),
@@ -378,6 +432,7 @@ def run_extract(
         stray_gstin = raw_result.get("gstin")
         if isinstance(stray_gstin, str) and stray_gstin.strip():
             raw_result = {**raw_result, "gstin_present": True}
+    _check_currency(raw_result)
     sanitized_result: dict[str, Any] = strip_pii_fields(raw_result)
     raw_annotations: dict[str, Any] | None = getattr(results, "annotations", None)
     if hasattr(raw_annotations, "model_dump"):

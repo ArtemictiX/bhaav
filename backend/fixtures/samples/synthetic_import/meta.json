@@ -1,0 +1,6 @@
+{
+  "title": "Import bill",
+  "description": "Check the storage period and verify the duty receipt.",
+  "vendor_type": "import",
+  "synthetic": true
+}

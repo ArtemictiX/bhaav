@@ -114,6 +114,41 @@ def test_questions_does_not_retry_on_upstream_http_error(monkeypatch):
     assert qs and qs[0].source == "template"
 
 
+@pytest.mark.parametrize("reply", ["9500", "₹24,00", "USD 2400", "- ₹2,400", "₹2,400k", "₹2400 or 35",
+                                   "₹2,400.001", "९५००", "fifty rupees", "चार सौ रुपये", "₹2400 and ₹100"])
+def test_reject_unverified_spoken_amounts(reply):
+    assert not r_mod._grounded_reply(reply, "2400")
+
+
+def test_accept_exact_row_citation():
+    for reply in ("Charge is ₹2,400.", "Rs. 2400.00", "₹२४०० की मद", "I'll send the bill."):
+        assert r_mod._grounded_reply(reply, "2400")
+
+
+def test_advisory_meters_only_use_applicable_prism_answers(monkeypatch):
+    calls = []
+
+    def fake_decide(model, state, questions, events):
+        calls.append(set(questions))
+        return {key: {"type": "noul", "confidence": 0.8, "source": "sarvam-prism"}
+                for key in questions if key != "escalation_risk"}
+
+    monkeypatch.setattr(r_mod, "decide", fake_decide)
+    req = RehearseTurnRequest(row_id="r1", row_description="Labour", row_amount="2400",
+                              user_text="Please itemise ₹2400.",
+                              history=[{"role": "vendor", "text": "I will send the calculation in writing."}])
+    meters = r_mod._score_turn_live(req, [])
+    assert meters.amount_grounding == meters.prior_vendor_commitment == 0.8
+    assert meters.escalation_risk is None and len(calls) == 1
+    req.history = []
+    req.user_text = "Please itemise."
+    r_mod._score_turn_live(req, [])
+    assert not calls[-1].intersection({"amount_grounding", "prior_vendor_commitment"})
+    monkeypatch.setattr(r_mod, "decide", lambda *a, **kw: {})
+    abstained = r_mod._score_turn_live(req, [])
+    assert abstained.source == "abstain" and abstained.outcome == "neutral"
+
+
 def test_rehearse_rejects_ungrounded_vendor_price_and_no_double_retry(monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "bhaav_mode", "live")
@@ -168,6 +203,7 @@ def test_per_operation_budget_and_audio_size_precheck(monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "bhaav_mode", "live")
     monkeypatch.setattr(settings, "max_daily_live_requests", 100)
+    monkeypatch.setattr(settings, "max_daily_provider_calls", 100)
     monkeypatch.setattr(settings, "max_daily_stt_requests", 1)
     monkeypatch.setattr(settings, "max_audio_mb", 2)
 

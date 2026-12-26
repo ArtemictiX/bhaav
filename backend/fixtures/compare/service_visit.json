@@ -1,0 +1,95 @@
+{
+  "title": "Electrician visit (synthetic)",
+  "description": "Materials fell by ₹300. A ₹300 visit fee appeared.",
+  "estimate": {
+    "document_type": "estimate",
+    "vendor_type": "electrician",
+    "line_items": [
+      {
+        "id": "r1",
+        "description": "Switchboard installation",
+        "quantity": "1",
+        "rate": "1000",
+        "amount": "1000",
+        "unit": null,
+        "readable": true,
+        "item_type": "labour",
+        "raw_text": null
+      },
+      {
+        "id": "r2",
+        "description": "Electrical materials",
+        "quantity": "1",
+        "rate": "1000",
+        "amount": "1000",
+        "unit": null,
+        "readable": true,
+        "item_type": "part",
+        "raw_text": null
+      }
+    ],
+    "subtotal_stated": "2000",
+    "total_stated": "2000",
+    "discount": null,
+    "tax_lines": [],
+    "gstin_present": null,
+    "terms": {
+      "warranty": null,
+      "timeline": null,
+      "payment": null,
+      "old_parts": null
+    },
+    "language": "en-IN"
+  },
+  "final_bill": {
+    "document_type": "invoice",
+    "vendor_type": "electrician",
+    "line_items": [
+      {
+        "id": "r1",
+        "description": "Switchboard installation",
+        "quantity": "1",
+        "rate": "1000",
+        "amount": "1000",
+        "unit": null,
+        "readable": true,
+        "item_type": "labour",
+        "raw_text": null
+      },
+      {
+        "id": "r2",
+        "description": "Electrical materials",
+        "quantity": "1",
+        "rate": "700",
+        "amount": "700",
+        "unit": null,
+        "readable": true,
+        "item_type": "part",
+        "raw_text": null
+      },
+      {
+        "id": "r3",
+        "description": "Visit fee",
+        "quantity": "1",
+        "rate": "300",
+        "amount": "300",
+        "unit": null,
+        "readable": true,
+        "item_type": "fee",
+        "raw_text": null
+      }
+    ],
+    "subtotal_stated": "2000",
+    "total_stated": "2000",
+    "discount": null,
+    "tax_lines": [],
+    "gstin_present": null,
+    "terms": {
+      "warranty": null,
+      "timeline": null,
+      "payment": null,
+      "old_parts": null
+    },
+    "language": "en-IN"
+  }
+}

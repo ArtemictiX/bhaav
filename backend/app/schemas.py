@@ -7,7 +7,9 @@ from pydantic import BaseModel, BeforeValidator, Field, field_serializer, model_
 
 from app.numbers import parse_inr
 
-VendorType = Literal["garage", "contractor", "landlord", "caterer", "lab", "other"]
+VendorType = Literal["garage", "contractor", "landlord", "hospital", "import", "export", "caterer",
+                     "lab", "electrician", "pharmacy", "electronics", "home_service", "retail",
+                     "general", "other"]
 ItemType = Literal["part", "labour", "tax", "discount", "fee", "other", "unknown"]
 Severity = Literal["red", "amber", "grey"]
 MathStatus = Literal["ok", "issues", "inconclusive"]
@@ -202,7 +204,10 @@ class WhatsAppComposer(BaseModel):
 
 
 class AuditResult(BaseModel):
+    resolved_sector: VendorType | None = None
+    sector_reason: str | None = None
     item_sum: Decimal | None = None
+    credit_total: Decimal | None = None
     whatsapp_composer: WhatsAppComposer | None = None
     math_findings: list[MathFinding] = Field(default_factory=list)
     math_status: MathStatus = "inconclusive"
@@ -218,7 +223,7 @@ class AuditResult(BaseModel):
     whatsapp_drafts: dict[str, str] = Field(default_factory=dict)
     telemetry: list[TelemetryEvent] = Field(default_factory=list)
 
-    @field_serializer("item_sum", "math_discrepancy_total", "clarify_exposure_total")
+    @field_serializer("item_sum", "credit_total", "math_discrepancy_total", "clarify_exposure_total")
     def _ser_decimal(self, value: Decimal | None) -> str | None:
         return _fmt_decimal(value)
 
@@ -242,9 +247,19 @@ class AnalyzeResponse(BaseModel):
 
 # --- Upgrade B: Estimate vs Final Bill Compare ---
 
+ExtraLimit = Annotated[LedgerNumber, Field(ge=0, le=999999999, decimal_places=2)]
+
+
+class ServiceRequest(BaseModel, extra="forbid"):
+    quote: Quote
+    extra_limit: ExtraLimit
+    ready_by: str = Field(default="", pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$|^$")
+
+
 class CompareRequest(BaseModel):
     estimate: Quote
     final_bill: Quote
+    extra_limit: ExtraLimit | None = None
 
 
 class DiffFinding(BaseModel):
@@ -265,6 +280,10 @@ class DiffFinding(BaseModel):
 
 
 class CompareResult(BaseModel):
+    review_limit: str | None = None
+    above_limit: str | None = None
+    scope_rows: list[int] = Field(default_factory=list)
+    billing_question: str | None = None
     estimate_total: Decimal
     final_total: Decimal
     estimate_computed: Decimal
@@ -313,6 +332,9 @@ class RehearseMeters(BaseModel):
     anchor_held: float
     politeness_kept: float
     spec_requested: float
+    amount_grounding: float | None = Field(default=None, ge=0, le=1)
+    escalation_risk: float | None = Field(default=None, ge=0, le=1)
+    prior_vendor_commitment: float | None = Field(default=None, ge=0, le=1)
     outcome: Literal["conceding", "firm_pushback", "defensive", "neutral"] = "neutral"
     source: DecisionSource = "fixture"
 

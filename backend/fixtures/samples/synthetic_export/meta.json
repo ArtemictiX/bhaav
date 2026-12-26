@@ -1,0 +1,6 @@
+{
+  "title": "Export bill",
+  "description": "Check the printed subtotal and origin fees.",
+  "vendor_type": "export",
+  "synthetic": true
+}
