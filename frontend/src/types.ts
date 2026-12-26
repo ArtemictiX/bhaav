@@ -1,4 +1,21 @@
-export type VendorType = 'garage' | 'contractor' | 'landlord' | 'caterer' | 'lab' | 'other'
+export const BILL_TYPES = {
+  garage: 'Garage estimate',
+  landlord: 'Deposit settlement',
+  contractor: 'Painting estimate',
+  hospital: 'Hospital bill',
+  import: 'Import bill',
+  export: 'Export bill',
+  caterer: 'Catering',
+  lab: 'Diagnostic lab',
+  general: 'General bill',
+  electrician: 'Electrical work',
+  electronics: 'Electronics repair',
+  home_service: 'Home service',
+  pharmacy: 'Pharmacy bill',
+  retail: 'Retail purchase',
+  other: 'Other',
+} as const
+export type VendorType = keyof typeof BILL_TYPES
 export type ItemType = 'part' | 'labour' | 'tax' | 'discount' | 'fee' | 'other' | 'unknown'
 export type Severity = 'red' | 'amber' | 'grey'
 export type MathStatus = 'ok' | 'issues' | 'inconclusive'
@@ -38,6 +55,10 @@ export const SUPPORTED_LANGUAGES: LanguageOption[] = [
 
 export interface HealthResponse {
   status: string
+  call_practice?: boolean
+  sahaayak?: boolean
+  universal_bills?: boolean
+  samvaad_available?: boolean
   mode: 'fixture' | 'live'
   key_configured: boolean
 }
@@ -174,7 +195,10 @@ export interface WhatsAppComposer {
 }
 
 export interface AuditResult {
+  resolved_sector?: VendorType
+  sector_reason?: string | null
   item_sum?: string | null
+  credit_total?: string | null
   whatsapp_composer?: WhatsAppComposer | null
   math_findings: MathFinding[]
   math_status: MathStatus
@@ -213,6 +237,10 @@ export interface DiffFinding {
 }
 
 export interface CompareResult {
+  review_limit?: string | null
+  above_limit?: string | null
+  scope_rows?: number[]
+  billing_question?: string | null
   estimate_total: string
   final_total: string
   estimate_computed: string
@@ -241,6 +269,9 @@ export interface RehearseMeters {
   anchor_held: number
   politeness_kept: number
   spec_requested: number
+  amount_grounding?: number | null
+  escalation_risk?: number | null
+  prior_vendor_commitment?: number | null
   outcome: 'conceding' | 'firm_pushback' | 'defensive' | 'neutral'
   source: string
 }

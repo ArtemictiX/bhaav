@@ -1,6 +1,6 @@
 import { Success } from '../Notebook'
 import { useEffect, useRef, useState } from 'react'
-import type { VendorType } from '../types'
+import { BILL_TYPES, type VendorType } from '../types'
 import { formatPaise, normalizeNumericInput, toPaise } from '../utils/money'
 
 interface OutcomeEntry {
@@ -13,6 +13,7 @@ interface OutcomeEntry {
 
 interface Props {
   vendorType: VendorType
+  practiceNote?: string
 }
 
 const STORAGE_KEY = 'bhaav_confirmed_outcomes_v1'
@@ -41,7 +42,7 @@ function loadEntries(): { entries: OutcomeEntry[], raw: string | null, damaged: 
   return { ...empty, damaged: true }
 }
 
-export function OutcomeTracker({ vendorType }: Props) {
+export function OutcomeTracker({ vendorType, practiceNote }: Props) {
   const [category,setCategory]=useState<VendorType>(vendorType)
   const [notice,setNotice] = useState('')
   const [undo,setUndo] = useState<OutcomeEntry|null>(null)
@@ -174,6 +175,7 @@ export function OutcomeTracker({ vendorType }: Props) {
       </div>
       <p className="context">Only log reductions the vendor confirmed. Records stay in this browser.</p>
       <div className="saved-total">₹{formatPaise(totalSavedPaise)} <small>{entries.length===1?'1 adjustment':entries.length+' adjustments'}</small></div>
+      {practiceNote && <p className="context">Last practice this session: {practiceNote}. Excluded from savings.</p>}
       {notice && <div key={notice} className="notice" role="status"><Success/>{notice}
         {undo && <button className="text-action" onClick={restore}>Undo</button>}
         <button className="dismiss" aria-label="Dismiss confirmation" onClick={()=>{setNotice('');setUndo(null)}}>×</button></div>}
@@ -198,7 +200,9 @@ export function OutcomeTracker({ vendorType }: Props) {
 
       {open && (
         <form className="outcome-form" onSubmit={handleLogOutcome} noValidate>
-          <label className="outcome-field">Category<select value={category} className="lang-select" onChange={e=>setCategory(e.target.value as VendorType)}><option value="garage">Garage</option><option value="contractor">Contractor</option><option value="landlord">Deposit</option><option value="other">Other</option></select></label>
+          <label className="outcome-field">Category<select value={category} className="lang-select" onChange={e=>setCategory(e.target.value as VendorType)}>
+            {Object.entries(BILL_TYPES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select></label>
           <div className="outcome-field">
             <label htmlFor="outcome-desc">What was adjusted</label>
             <input
@@ -244,7 +248,7 @@ export function OutcomeTracker({ vendorType }: Props) {
             <div key={entry.id} id={"adjustment-"+entry.id} className="outcome-row">
               <div className="outcome-entry-meta">
                 <strong>{entry.label}</strong>
-                <span className="card-sub">{entry.vendorType}</span>
+                <span className="card-sub">{BILL_TYPES[entry.vendorType] ?? 'Other'}</span>
                 <span className="card-sub">{entry.dateLabel}</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

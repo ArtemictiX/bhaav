@@ -125,6 +125,16 @@ export async function fetchHealth(signal?: AbortSignal): Promise<HealthResponse>
   return requestJson('/api/health', { signal }, TIMEOUT_STARTUP_MS)
 }
 
+export type PracticeLanguage = 'English' | 'Hindi' | 'Hinglish'
+export interface QuestionBook {
+  intro: string
+  lines: { topic: string; customer: string; desk: string }[]
+}
+
+export function questionsFor(sector: VendorType, language: PracticeLanguage, signal: AbortSignal) {
+  return requestJson<QuestionBook>('/api/sahaayak/questions?' + new URLSearchParams({ sector, language }), { signal })
+}
+
 export async function fetchSamples(signal?: AbortSignal): Promise<SampleMeta[]> {
   return requestJson('/api/samples', { signal }, TIMEOUT_STARTUP_MS)
 }
@@ -186,17 +196,31 @@ export async function fetchCompareSamples(signal?: AbortSignal): Promise<Compare
   return requestJson('/api/compare-samples', { signal }, TIMEOUT_STARTUP_MS)
 }
 
+export interface ServiceNote {
+  baseline: string
+  ceiling: string
+  message: string
+}
+
+export function serviceNoteApi(quote: Quote, extra_limit: string, ready_by: string, signal: AbortSignal) {
+  return requestJson<ServiceNote>('/api/service-note', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({quote, extra_limit, ready_by}), signal,
+  })
+}
+
 export async function compareQuotesApi(
   estimate: Quote,
   finalBill: Quote,
   signal?: AbortSignal,
+  extraLimit?: string,
 ): Promise<CompareResult> {
   return requestJson(
     '/api/compare',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ estimate, final_bill: finalBill }),
+      body: JSON.stringify({ estimate, final_bill: finalBill, extra_limit: extraLimit }),
       signal,
     },
     TIMEOUT_FAST_MS,
@@ -249,6 +273,23 @@ export async function sendRehearsalTurnApi(
     },
     TIMEOUT_AUDIO_MS,
   )
+}
+
+export interface CallScript {
+  kind: 'subtotal' | 'row' | 'package'
+  turns: string[]
+  steps: string[]
+  suggestion: string | null
+  recap: string | null
+}
+
+export function practiceCall(quote: Quote, lang: LangCode, replies: string[] | null, signal: AbortSignal) {
+  return requestJson<CallScript>('/api/rehearse/call', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ quote, lang, replies }),
+    signal,
+  })
 }
 
 export async function transcribeAudioApi(blob: Blob, signal?: AbortSignal): Promise<TranscribeResponse> {

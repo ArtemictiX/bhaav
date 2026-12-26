@@ -1,0 +1,23 @@
+.service-plan {margin-top:20px}
+.notes.pair-editor > summary {padding:12px}
+.tools button.text-action.visit-example,.service-copy button.text-action,.service-plan button.text-action {padding:10px 12px}
+.compare-ledger {min-inline-size:0;padding:0;border:0;margin:0}
+.service-plan p,.service-copy,.billing-check p {max-width:66ch}
+.service-plan form {display:flex;align-items:flex-start;flex-wrap:wrap;gap:16px}
+.service-plan label {display:grid;gap:6px;font-weight:600;min-width:0;max-width:100%}
+.service-plan small,.service-copy small {display:block;font-weight:400;color:var(--muted)}
+.service-plan form .btn {margin-top:30px}
+.service-plan input,.service-copy textarea {background:var(--surface);color:var(--ink);font:inherit;border:1px solid var(--border-strong);padding:10px;border-radius:var(--radius);min-width:0;max-width:100%}
+.service-copy textarea {width:100%;resize:vertical;display:block}
+.service-copy small:not(:empty){margin-bottom:12px}
+.service-plan .btn {white-space:normal}
+.billing-check {margin-block:18px;padding-block:12px;border-block:1px solid var(--border)}
+.billing-check p {margin-block:6px;text-wrap:pretty;overflow-wrap:anywhere}
+.billing-check h2{font-size:20px}
+.changes .finding-top > .badge {flex-shrink:0;white-space:nowrap}
+.changes .finding-top > .finding-title {min-width:0;overflow-wrap:anywhere}
+@media(max-width:480px){
+  .changes summary.finding-top {display:grid;grid-template-columns:auto minmax(0,1fr)}
+  .changes summary.finding-top > .badge {grid-column:2;margin-left:0;justify-self:start}
+}
+@media(max-width:680px){.service-plan form .btn{margin-top:0}.service-plan label,.service-plan input{width:100%}.service-copy textarea{min-height:10em}}

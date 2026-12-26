@@ -1,12 +1,16 @@
 import { EditableLineItemTable } from './EditableLineItemTable'
+import { CopyNote, type SavedEstimate } from './ServicePlan'
 import { money } from '../navigation'
 import { useEffect, useRef, useState } from 'react'
 import { compareQuotesApi, extractFileApi, fetchCompareSamples } from '../api'
 import type { CompareResult, CompareSample, Quote } from '../types'
-import { validateAndNormalizeQuote } from '../utils/money'
+import { hasAmbiguousNegativeQuote, validateAndNormalizeQuote } from '../utils/money'
 
 interface Props {
   isLiveMode: boolean
+  universal?: boolean
+  saved?: SavedEstimate
+  onUseSnapshot: (active: boolean) => void
   current?: Quote
 }
 
@@ -17,7 +21,10 @@ function isPositiveDecimal(val: string | null | undefined): boolean {
   return /[1-9]/.test(cleaned)
 }
 
-export function CompareView({ isLiveMode, current }: Props) {
+export function CompareView({ isLiveMode, current, universal, saved, onUseSnapshot }: Props) {
+  const [reference, setReference] = useState<SavedEstimate>()
+  const [visit, setVisit] = useState(false)
+  const [checkedTime, setCheckedTime] = useState<'unknown' | 'late' | 'on-time'>('unknown')
   const [samples, setSamples] = useState<CompareSample[]>([])
   const [estimate, setEstimate] = useState<Quote | null>(null)
   const [finalBill, setFinalBill] = useState<Quote | null>(null)
@@ -67,7 +74,7 @@ export function CompareView({ isLiveMode, current }: Props) {
     return () => controller.abort()
   }, [retry])
 
-  async function recompute(nextEst: Quote, nextFinal: Quote) {
+  async function recompute(nextEst: Quote, nextFinal: Quote, baseline: SavedEstimate | null = reference ?? null, demo = visit) {
     compareAbortRef.current?.abort()
     setResult(null)
     setEstimate(nextEst)
@@ -87,6 +94,11 @@ export function CompareView({ isLiveMode, current }: Props) {
       return
     }
 
+    if ([vEst.normalized, vFin.normalized].some(hasAmbiguousNegativeQuote)) {
+      setError('Confirm negative amounts in the editor as either a credit/discount or a positive charge before comparing.')
+      return
+    }
+
     if ([vEst.normalized,vFin.normalized].some(q=>!q.line_items.length || q.line_items.some(r=>!r.description.trim() || !r.readable || r.amount===null) || q.tax_lines.some(t=>t.amount===null))) {
       setError(null)
       return
@@ -96,7 +108,7 @@ export function CompareView({ isLiveMode, current }: Props) {
     try {
       setChecking(true)
       setError(null)
-      const res = await compareQuotesApi(vEst.normalized, vFin.normalized, controller.signal)
+      const res = await compareQuotesApi(vEst.normalized, vFin.normalized, controller.signal, baseline?.limit ?? (demo ? '0' : undefined))
       if (id !== reqIdRef.current) return
       setResult(res)
       setError(null)
@@ -108,7 +120,11 @@ export function CompareView({ isLiveMode, current }: Props) {
     }
   }
 
-  function startPair(source?:Quote) {
+  function startPair(source?:Quote, snapshot?:SavedEstimate) {
+    onUseSnapshot(!!snapshot)
+    setReference(snapshot)
+    setVisit(false)
+    setCheckedTime('unknown')
     const empty:Quote={
       vendor_type:source?.vendor_type??'other',document_type:'estimate',
       line_items:[{id:'r1',description:'',item_type:'other',quantity:null,rate:null,amount:null,unit:null,raw_text:null,readable:true}],
@@ -117,7 +133,19 @@ export function CompareView({ isLiveMode, current }: Props) {
     setCustom(true)
     setSide(source?'final':'estimate')
     if(editor.current)editor.current.open=true
-    void recompute(source??empty,{...empty,document_type:'invoice'})
+    void recompute(source??empty,{...empty,document_type:'invoice'},snapshot ?? null,false)
+  }
+
+  function showSample(sample: CompareSample) {
+    onUseSnapshot(false)
+    const isVisit = sample.id === 'service_visit'
+    setReference(undefined)
+    setVisit(isVisit)
+    setCustom(false)
+    setCheckedTime('unknown')
+    setSide('estimate')
+    if (editor.current) editor.current.open = false
+    void recompute(sample.estimate, sample.final_bill, null, isVisit)
   }
 
   async function handleUploadDoc(which: 'estimate' | 'final', file: File) {
@@ -141,9 +169,11 @@ export function CompareView({ isLiveMode, current }: Props) {
       const nextEst = which === 'estimate' ? quote : !custom ? blank : estimate ?? blank
       const nextFinal = which === 'final' ? quote : !custom ? blank : finalBill ?? blank
       setCustom(true)
+      setVisit(false)
+      setCheckedTime('unknown')
       setSide(which)
       if(editor.current)editor.current.open=true
-      await recompute(nextEst, nextFinal)
+      await recompute(nextEst, nextFinal, reference, false)
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Could not extract uploaded file')
     } finally {
@@ -155,21 +185,28 @@ export function CompareView({ isLiveMode, current }: Props) {
   const prefix=side==='estimate'?'est.':'fin.'
   const errors=Object.fromEntries(Object.entries(inputErrors).filter(([k])=>k.startsWith(prefix)).map(([k,v])=>[k.slice(prefix.length),v]))
   const hasLedgerConflict = result?.has_conflict ?? false
+  const example = samples.find(s => s.id === 'service_visit')
+  const over = result?.above_limit && isPositiveDecimal(result.above_limit)
+  const singleChange = result?.scope_rows?.length === 1 ? finalBill?.line_items[result.scope_rows[0]-1] : undefined
 
   return (
     <div>
       <div className="page-title"><h1>Compare bills</h1>
-        {samples[0] && <button className="btn" disabled={!!busy} onClick={()=>{setCustom(false);setSide("estimate");void recompute(samples[0].estimate, samples[0].final_bill)}}>Reset sample</button>}
+        {samples[0] && <button className="btn" disabled={!!busy || loading} onClick={()=>showSample(samples[0])}>Reset sample</button>}
       </div>
-      <p className="context">{custom?'Your figures. Confirm any extra work with the vendor.':'Synthetic garage example. Check new charges and price changes.'}</p>
+      <p className="context">{visit ? 'Synthetic electrician visit. Compare the work order with the billing desk’s invoice.'
+        : reference ? (reference.synthetic ? 'Synthetic estimate. ' : '') + 'Comparing with your saved estimate.'
+        : custom?'Your figures. Confirm any extra work with the vendor.':'Synthetic garage example. Check new charges and price changes.'}</p>
       <div className="tools">
-        <button className="btn btn-primary" disabled={loading || !!busy} onClick={()=>startPair()}>Enter both bills</button>
+        {saved && !reference && <button className="btn btn-primary" disabled={loading || !!busy} onClick={()=>startPair(saved.quote, saved)}>Use saved estimate ({money(saved.note.baseline)})</button>}
+        <button className={saved ? 'btn' : 'btn btn-primary'} disabled={loading || !!busy} onClick={()=>startPair()}>Enter both bills</button>
+        {example && !visit && <button className="text-action visit-example" disabled={loading || !!busy} onClick={()=>showSample(example)}>Try the electrician example</button>}
         {current && <button className="btn" disabled={loading || !!busy} onClick={()=>startPair(current)}>Use current quote</button>}
         {isLiveMode && <>
           <input hidden type="file" ref={estFileRef} accept="image/png,image/jpeg,application/pdf" onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void handleUploadDoc('estimate',file)}}/>
           <input hidden type="file" ref={finFileRef} accept="image/png,image/jpeg,application/pdf" onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void handleUploadDoc('final',file)}}/>
-          <button disabled={!!busy} className="btn" onClick={()=>estFileRef.current?.click()}>Upload estimate</button>
-          <button disabled={!!busy} className="btn" onClick={()=>finFileRef.current?.click()}>Upload final bill</button>
+          <button disabled={loading || !!busy || !!reference} className="btn" onClick={()=>estFileRef.current?.click()}>Upload estimate</button>
+          <button disabled={loading || !!busy || !!reference?.synthetic} className="btn" onClick={()=>finFileRef.current?.click()}>Upload final bill</button>
         </>}
       </div>
       <details ref={editor} className="notes pair-editor">
@@ -179,8 +216,11 @@ export function CompareView({ isLiveMode, current }: Props) {
           <button className="btn" aria-pressed={side==='final'} onClick={()=>setSide('final')}>Final bill</button>
         </div>
         {doc && estimate && finalBill && <div inert={!!busy}>
-          <EditableLineItemTable key={side} quote={doc} rowFlags={[]} reauditing={checking} inputErrors={errors}
-            onQuoteChange={q=>void recompute(side==='estimate'?q:estimate,side==='final'?q:finalBill)}/>
+          {reference && side === 'estimate' && <p>The saved estimate is fixed. Start a new pair to change it.</p>}
+          <fieldset disabled={!!reference && side === 'estimate'} className="compare-ledger">
+            <EditableLineItemTable key={side} quote={doc} rowFlags={[]} reauditing={checking} inputErrors={errors} universal={universal}
+              onQuoteChange={q=>void recompute(side==='estimate'?q:estimate,side==='final'?q:finalBill)}/>
+          </fieldset>
           <button className="text-action" onClick={()=>{setSide(side==='estimate'?'final':'estimate');editor.current?.scrollIntoView({block:'start'})}}>
             {side==='estimate'?'Edit final bill':'Edit estimate'}
           </button>
@@ -223,6 +263,23 @@ export function CompareView({ isLiveMode, current }: Props) {
         </div>
       </section>}
 
+      {result && (reference || visit || result.billing_question) && <section className="billing-check">
+        <h2>{result.scope_rows?.length ? 'Check the work order' : 'Your review limit'}</h2>
+        {result.review_limit && <p>{over ? money(result.above_limit) + ' above' : 'Within'} your {money(result.review_limit)} limit.</p>}
+        {(reference || visit) && !result.review_limit && <p>Limit check paused. Verify both ledgers first.</p>}
+        {!!result.scope_rows?.length && <p>Check final {result.scope_rows.length === 1 ? 'line' : 'lines'} {result.scope_rows.join(', ')}
+          {singleChange && <> ({singleChange.description}, {money(singleChange.amount)})</>}.
+          {' '}Ask what changed and who agreed to it.</p>}
+        {reference?.readyBy && <label className="topic">Ready by {reference.readyBy} as requested?
+          <select value={checkedTime} onChange={e => setCheckedTime(e.target.value as typeof checkedTime)}>
+            <option value="unknown">Not checked</option><option value="on-time">Yes</option><option value="late">No</option>
+          </select>
+        </label>}
+        {(result.billing_question || checkedTime === 'late') &&
+          <CopyNote key={String(result.billing_question) + checkedTime}
+            text={[result.billing_question, checkedTime === 'late' ? 'What caused the delay past ' + reference?.readyBy + '?' : ''].filter(Boolean).join(' ')}/>}
+      </section>}
+
 
       {result && (
         <div className="changes">
@@ -242,7 +299,7 @@ export function CompareView({ isLiveMode, current }: Props) {
                       </span>
                       {f.delta && (
                         <span className={`badge ${f.severity}`} style={{ fontFamily: 'var(--mono)' }}>
-                          {isPositiveDecimal(f.delta) ? '+' : ''}{money(f.delta)}
+                          {f.delta.startsWith('-') ? '−' + money(f.delta.slice(1)) : (isPositiveDecimal(f.delta) ? '+' : '') + money(f.delta)}
                         </span>
                       )}
                     </summary>

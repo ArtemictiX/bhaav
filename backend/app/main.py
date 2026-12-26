@@ -10,12 +10,17 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from app.config import get_settings
-from app.diff_engine import compare_quotes
+from app.mcp_server import router as mcp_router
+from app.sectors import SECTORS, resolve_sector
+from app.diff_engine import compare_quotes, prepare_service_note
+from app.schemas import ServiceRequest
 from app.india_rules import audit_india_rules
 from app.math_engine import audit_math, audit_totals, build_verdict_text
 from app.ratelimit import check_and_increment_upload, live_concurrency_guard
 from app.sarvam.decisions import audit_quote_with_prism, map_decisions_to_flags
 from app.sarvam.extract import run_extract
+from app.sarvam.voice_agent import CallRequest, CallScript, practice_call
+from app.sarvam.samvaad import router as samvaad_router, voice_available
 from app.sarvam.preflight import run_preflight
 from app.sarvam.questions import LangCode, generate_questions
 from app.sarvam.rehearse import (
@@ -65,6 +70,8 @@ ALLOWED_AUDIO_PREFIXES = (
 )
 
 app = FastAPI(title="BHAAV API", version="0.2.0")
+app.include_router(samvaad_router)
+app.include_router(mcp_router)
 
 
 @app.exception_handler(RequestValidationError)
@@ -191,10 +198,15 @@ def _run_audit_pipeline(
     events: list[TelemetryEvent] = []
 
     # 1. Deterministic math audit (ALWAYS runs in code, zero LLM)
+    quote, sector_reason = resolve_sector(quote)
     math_findings, math_status = audit_math(quote)
 
     # 2. Structural flags (Prism live; cached fixture decisions otherwise)
-    if settings.bhaav_mode == "fixture" or not settings.key_configured:
+    if quote.vendor_type in SECTORS:
+        row_flags, quote_flags = map_decisions_to_flags(quote, math_findings, {})
+        events.append(make_event("Billing checks", "sector rules", 0, source="template",
+                                 note="Local billing checks only. No price or coverage assessment."))
+    elif settings.bhaav_mode == "fixture" or not settings.key_configured:
         fixture_audit_path = (
             settings.samples_dir / sample_id / "audit.json" if sample_id else None
         )
@@ -238,6 +250,7 @@ def _run_audit_pipeline(
     composer = build_whatsapp_composer(quote, math_findings, rule_findings, row_flags, quote_flags)
 
     return AuditResult(
+        resolved_sector=quote.vendor_type, sector_reason=sector_reason,
         **audit_totals(quote, math_findings, row_flags),
         verdict_en=build_verdict_text(quote, math_findings, math_status, rule_findings, lang="en-IN"),
         verdict_hi=build_verdict_text(quote, math_findings, math_status, rule_findings, lang="hi-IN"),
@@ -260,6 +273,11 @@ def health() -> dict[str, object]:
         "status": "ok",
         "mode": settings.bhaav_mode,
         "key_configured": settings.key_configured,
+        "call_practice": True,
+        "sahaayak": True,
+        "universal_bills": True,
+        "mcp_available": True,
+        "samvaad_available": voice_available(settings),
         "languages_count": len(SUPPORTED_LANGUAGES),
     }
 
@@ -272,7 +290,8 @@ def ready() -> dict[str, str]:
         raise HTTPException(503, "Live mode requires a configured provider.")
     if settings.bhaav_mode == "live" and min(settings.max_daily_live_requests, settings.max_daily_provider_calls) <= 0:
         raise HTTPException(503, "Live requests are disabled by the configured budget.")
-    for sample in ("synthetic_garage", "synthetic_landlord", "synthetic_contractor"):
+    for sample in ("synthetic_garage", "synthetic_landlord", "synthetic_contractor",
+                   "synthetic_hospital", "synthetic_import", "synthetic_export"):
         for name in ("meta.json", "image.png", "preflight.json", "extract.json", "audit.json"):
             if not (settings.samples_dir / sample / name).is_file():
                 raise HTTPException(503, "Bundled samples are incomplete.")
@@ -416,10 +435,18 @@ async def analyze_endpoint(
 
 # --- Upgrade B: Estimate vs Final Bill Compare ---
 
+@app.post("/api/service-note")
+def service_note(req: ServiceRequest) -> dict[str, str]:
+    try:
+        return prepare_service_note(req)
+    except ValueError as exc:
+        raise HTTPException(422, detail=str(exc)) from exc
+
+
 @app.post("/api/compare", response_model=CompareResult)
 def compare_endpoint(req: CompareRequest) -> CompareResult:
     try:
-        return compare_quotes(req.estimate, req.final_bill)
+        return compare_quotes(req.estimate, req.final_bill, req.extra_limit)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -444,14 +471,15 @@ def verdict_speak_endpoint(
     request: Request,
     req: VerdictSpeakRequest,
 ) -> VerdictSpeakResponse:
-    math_findings, math_status = audit_math(req.quote)
-    rule_findings = audit_india_rules(req.quote)
+    resolved, _ = resolve_sector(req.quote)
+    math_findings, math_status = audit_math(resolved)
+    rule_findings = audit_india_rules(resolved)
     with live_concurrency_guard(request):
         check_and_increment_upload(
             request, action="interaction", op="tts",
             also=("translate",) if req.lang not in {"en-IN", "hi-IN"} else (),
         )
-        return speak_verdict(req.quote, math_findings, math_status, rule_findings, lang=req.lang)
+        return speak_verdict(resolved, math_findings, math_status, rule_findings, lang=req.lang)
 
 
 @app.post("/api/translate-draft", response_model=TranslateDraftResponse)
@@ -483,6 +511,11 @@ def translate_draft_endpoint(
 
 
 # --- Upgrade E: Stage 2 Spoken Pushback Rehearsal ---
+
+@app.post("/api/rehearse/call", response_model=CallScript)
+def practice_call_endpoint(req: CallRequest) -> CallScript:
+    return practice_call(req.model_copy(update={"quote": resolve_sector(req.quote)[0]}))
+
 
 @app.post("/api/rehearse/start", response_model=RehearseTurnResponse)
 def rehearse_start_endpoint(request: Request, req: RehearseStartRequest) -> RehearseTurnResponse:

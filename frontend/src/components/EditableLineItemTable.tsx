@@ -1,8 +1,10 @@
-import type { LineItem, Quote, RowFlag, TaxLine } from '../types'
-import { normalizeNumericInput } from '../utils/money'
+import { BILL_TYPES, type LineItem, type Quote, type RowFlag, type TaxLine, type VendorType } from '../types'
+import { isAmbiguousNegativeItem, isNegativeNumeric, normalizeNumericInput } from '../utils/money'
 import { FlagBadge } from './FlagBadge'
 
 interface Props {
+  universal?: boolean
+  detected?: VendorType
   quote: Quote
   rowFlags: RowFlag[]
   reauditing: boolean
@@ -23,6 +25,7 @@ function nextRowId(items: LineItem[]): string {
 }
 
 export function EditableLineItemTable({
+  universal, detected,
   quote,
   rowFlags,
   reauditing,
@@ -46,9 +49,14 @@ export function EditableLineItemTable({
       if (item.id !== id) return item
       const updated = { ...item, ...patch }
       if (
-        (patch.description !== undefined || patch.amount !== undefined) &&
+        (patch.description !== undefined ||
+          patch.amount !== undefined ||
+          patch.rate !== undefined ||
+          patch.quantity !== undefined ||
+          patch.item_type !== undefined) &&
         updated.description.trim() &&
-        hasValidAmount(updated.amount)
+        hasValidAmount(updated.amount) &&
+        !isAmbiguousNegativeItem(updated)
       ) {
         updated.readable = true
       }
@@ -93,7 +101,7 @@ export function EditableLineItemTable({
   function addTax() {
     onQuoteChange({
       ...quote,
-      tax_lines: [...quote.tax_lines, { label: 'GST', rate_percent: '18', amount: null }],
+      tax_lines: [...quote.tax_lines, { label: 'GST', rate_percent: null, amount: null }],
     })
   }
 
@@ -126,6 +134,18 @@ export function EditableLineItemTable({
         </div>
       </div>
 
+      <div className="bill-type">
+        <label>Bill type
+          <select className="lang-select" value={quote.vendor_type}
+            onChange={e => onQuoteChange({ ...quote, vendor_type: e.target.value as VendorType })}>
+            {Object.entries(BILL_TYPES).filter(([key])=>universal || !['general','pharmacy','electrician','electronics','home_service','retail'].includes(key))
+              .map(([key, label]) => <option key={key} value={key}>{key==='other' && universal ? 'Auto-detect' : label}</option>)}
+          </select>
+        </label>
+        {quote.vendor_type === 'other' && detected && <small role="status">Using {BILL_TYPES[detected].toLowerCase()} checks. Choose a type to override.</small>}
+        {['hospital','lab','pharmacy'].includes(detected ?? quote.vendor_type) && <small>Enter charges only. Omit names, diagnoses, patient IDs and policy numbers.</small>}
+        {['import', 'export'].includes(detected ?? quote.vendor_type) && <small>Use INR only. Keep other currencies separate and omit shipment IDs.</small>}
+      </div>
       <div className="table-wrap">
         <table className="ledger-table responsive-ledger">
           <thead>
@@ -143,13 +163,16 @@ export function EditableLineItemTable({
             {quote.line_items.map((item, index) => {
               const flag = flagMap.get(item.id)
               const isHighlighted = highlightedRowIds.includes(item.id)
+              const ambiguousNegative = isAmbiguousNegativeItem(item)
+              const hasNegativeQty = isNegativeNumeric(item.quantity)
               const lowConfidence =
                 item.readable &&
+                !ambiguousNegative &&
                 item.confidence !== null &&
                 item.confidence !== undefined &&
                 item.confidence < 0.75
               const rowClass = [
-                !item.readable
+                !item.readable || ambiguousNegative
                   ? 'row-unreadable'
                   : flag?.severity === 'red'
                     ? 'row-red'
@@ -162,10 +185,14 @@ export function EditableLineItemTable({
                 .join(' ')
               const canRehearse =
                 item.readable &&
+                !ambiguousNegative &&
                 flag &&
-                !['clear', 'unreadable', 'abstain'].includes(flag.label)
+                !['clear', 'unreadable', 'abstain', 'check_negative'].includes(flag.label)
               const canMarkFixed = Boolean(
-                item.description.trim() && hasValidAmount(item.amount),
+                item.description.trim() && hasValidAmount(item.amount) && !ambiguousNegative,
+              )
+              const canMarkDiscount = Boolean(
+                item.description.trim() && hasValidAmount(item.amount) && !hasNegativeQty,
               )
               const missingAmountCue =
                 item.readable && Boolean(item.description.trim()) && !hasValidAmount(item.amount) && !inputErrors[`${item.id}.amount`]
@@ -186,7 +213,29 @@ export function EditableLineItemTable({
                     </span>
                   </td>
                   <td className="col-desc" data-label="Description">
-                    {!item.readable && (
+                    {ambiguousNegative ? (
+                      <div className="unreadable-banner">
+                        <span>
+                          <strong>Check negative figure</strong>
+                          {' — confirm if this is a credit/discount or edit to a positive charge.'}
+                        </span>
+                        {item.item_type !== 'discount' && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={!canMarkDiscount}
+                            title={
+                              canMarkDiscount
+                                ? 'Treat this row as a legitimate credit or discount'
+                                : 'Enter a description, non-negative qty, and valid amount first'
+                            }
+                            onClick={() => updateItem(item.id, { item_type: 'discount', readable: true })}
+                          >
+                            Mark as Credit/Discount
+                          </button>
+                        )}
+                      </div>
+                    ) : !item.readable && (
                       <div className="unreadable-banner">
                         <span>
                           <strong>Could not read this line</strong>
@@ -214,6 +263,19 @@ export function EditableLineItemTable({
                       placeholder={!item.readable ? 'Enter description + amount to fix…' : 'Description'}
                       onChange={(e) => updateItem(item.id, { description: e.target.value })}
                     />
+                    {item.item_type === 'discount' && !ambiguousNegative && (
+                      <div className="ocr-check-pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                        <span>Credit / Discount</span>
+                        <button
+                          type="button"
+                          className="text-action"
+                          style={{ fontSize: 'inherit' }}
+                          onClick={() => updateItem(item.id, { item_type: 'other' })}
+                        >
+                          Treat as charge
+                        </button>
+                      </div>
+                    )}
                     {lowConfidence && (
                       <div className="ocr-check-pill">
                         Please check ({Math.round((item.confidence ?? 0) * 100)}% OCR confidence)
@@ -303,6 +365,7 @@ export function EditableLineItemTable({
           <div className="tax-rows">
             {quote.tax_lines.map((tax, idx) => {
               const rateErr = inputErrors[`tax.${idx}.rate_percent`]
+              const baseErr = inputErrors[`tax.${idx}.taxable_base`]
               const amtErr = inputErrors[`tax.${idx}.amount`]
               return (
                 <div key={idx} className="tax-row">
@@ -343,6 +406,16 @@ export function EditableLineItemTable({
                   >
                     ×
                   </button>
+                  <label className="tax-base">Printed taxable amount (₹)
+                    <input
+                      className={`tax-input tax-num ${baseErr ? 'cell-invalid' : ''}`}
+                      value={tax.taxable_base ?? ''}
+                      placeholder="Leave blank if absent"
+                      title={baseErr ?? ''}
+                      aria-label={`Tax ${idx + 1} printed taxable amount`}
+                      onChange={(e) => updateTax(idx, { taxable_base: e.target.value || null })}
+                    />
+                  </label>
                 </div>
               )
             })}
@@ -371,7 +444,7 @@ export function EditableLineItemTable({
           />
         </div>
         <div className="total-field">
-          <label htmlFor={prefix+'disc-input'}>Discount (₹)</label>
+            <label htmlFor={prefix+'disc-input'}>{quote.vendor_type === 'hospital' ? 'Advance or discount (₹)' : 'Discount (₹)'}</label>
           <input
             id={prefix+'disc-input'}
             className={inputErrors['discount'] ? 'cell-invalid' : ''}

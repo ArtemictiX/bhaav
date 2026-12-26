@@ -1,4 +1,4 @@
-import type { Quote } from '../types'
+import type { LineItem, Quote, TaxLine } from '../types'
 
 // Matches plain decimals, valid Indian grouping (1,45,000), or valid Western grouping (145,000)
 const PLAIN_DEC = /^-?\d+(?:\.\d+)?$/
@@ -118,6 +118,39 @@ export function validateAndNormalizeQuote(quote: Quote): {
     },
     errors,
   }
+}
+
+export function isNegativeNumeric(raw: string | null | undefined): boolean {
+  const checked = normalizeNumericInput(raw)
+  return checked.error === null && checked.value !== null && checked.value.startsWith('-') && /[1-9]/.test(checked.value)
+}
+
+export function isAmbiguousNegativeItem(item: LineItem): boolean {
+  if (item.item_type === 'discount') {
+    return isNegativeNumeric(item.quantity)
+  }
+  return (
+    isNegativeNumeric(item.amount) ||
+    isNegativeNumeric(item.rate) ||
+    isNegativeNumeric(item.quantity)
+  )
+}
+
+export function isAmbiguousNegativeTax(tax: TaxLine): boolean {
+  return (
+    isNegativeNumeric(tax.amount) ||
+    isNegativeNumeric(tax.rate_percent) ||
+    isNegativeNumeric(tax.taxable_base)
+  )
+}
+
+export function hasAmbiguousNegativeQuote(quote: Quote): boolean {
+  return (
+    quote.line_items.some(isAmbiguousNegativeItem) ||
+    quote.tax_lines.some(isAmbiguousNegativeTax) ||
+    isNegativeNumeric(quote.subtotal_stated) ||
+    isNegativeNumeric(quote.total_stated)
+  )
 }
 
 /** Exact integer-paise parser & formatter (zero floating-point drift). */

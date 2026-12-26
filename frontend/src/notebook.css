@@ -45,6 +45,12 @@ body{font-size:16px;line-height:1.55;overflow-wrap:anywhere;overflow-x:visible}
 .paper-slip button{display:flex;align-items:center;gap:16px;width:100%;padding:17px 8px;color:var(--ink);background:none;border:none;border-bottom:1px dashed var(--border-strong);text-align:left;font:500 16px/1.5 var(--sans);cursor:pointer}
 .paper-slip button svg{flex:none}
 .paper-slip button:hover{background:var(--accent-soft)}
+.more-bills summary{padding:14px 6px;cursor:pointer;font-weight:600;line-height:1.5}
+.more-bills[open] summary{border-bottom:1px solid var(--border-strong)}
+.bill-type{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:12px 0 18px}
+.bill-type label{display:flex;align-items:center;gap:10px;flex-wrap:wrap;max-width:100%}
+.bill-type small{max-width:48ch;line-height:1.5;font-size:14px;color:var(--muted)}
+.tax-row .tax-base{grid-column:1 / -1;width:min(100%,22rem)}
 .paper-slip button:active{transform:translateY(2px)}
 .welcome small,.paper-slip small{display:block;margin:16px 0 0;font-size:14px}
 .paper-slip dl{margin:0 0 8px}
@@ -221,3 +227,37 @@ audio{max-width:100%;margin:12px 0}
 
 .rehearse-input-row textarea{flex:1 1 240px;min-width:0;padding:9px 12px;line-height:1.5;border:1px solid var(--border-strong);border-radius:var(--radius);resize:vertical}
 .rehearse-input-row{align-items:center}
+
+.call-sheet{margin:auto;width:min(620px,calc(100% - 24px));max-width:none;max-height:90dvh;
+  overflow:auto;overscroll-behavior:contain;padding:0 clamp(14px,4vw,28px) 20px;
+  color:var(--ink);background:var(--surface);border:1px solid var(--stroke);border-radius:var(--radius);
+  box-shadow:var(--shadow);font:400 16px/1.55 var(--sans);text-align:left}
+.call-sheet::backdrop{background:rgb(14 25 38 / .64)}
+body:has(.call-sheet[open]){overflow:hidden}
+.call-sheet header,.call-actions,.call-checks{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.call-sheet header{position:sticky;top:0;z-index:1;justify-content:space-between;background:var(--surface);
+  padding:12px 0;border-bottom:1px solid var(--border)}
+.call-sheet h2{margin:0;font-size:clamp(18px,4vw,24px)}
+.call-sheet p,.call-sheet small{color:var(--muted);font-size:14px;line-height:1.5;margin:10px 0}
+.call-sheet :is(button,input,select,textarea){font:inherit;min-height:44px;white-space:normal;max-width:100%;min-width:0}
+.call-sheet :is(input,select,textarea){padding:8px;color:var(--ink);background:var(--surface-alt);border:1px solid var(--border-strong)}
+.call-sheet .btn{font-size:15px;padding:9px 12px}
+.call-sheet .text-action{font-size:15px;text-align:left;margin:0}
+.call-sheet form .text-action{margin-right:16px}
+.call-sheet :is(form,.call-recap,.call-checks){scroll-margin-block:80px 16px}
+.call-sheet input{flex:1 1 150px}
+.call-sheet textarea{width:100%;resize:vertical}
+.call-lines,.call-checks{list-style:none;padding:0;margin:0}
+.call-lines li{padding:10px 0;border-top:1px solid var(--border);display:grid;grid-template-columns:110px 1fr;gap:4px}
+.call-lines strong{color:var(--accent);font-weight:600}
+.call-lines li:nth-child(even) strong{color:var(--ink)}
+.call-checks{font-size:14px;color:var(--muted);padding:12px 0;border-block:1px solid var(--border)}
+.call-checks .checked{color:var(--green);font-weight:600}
+.call-sheet label{display:block;margin:14px 0 6px;font-weight:600}
+.call-sheet [role=alert]{color:var(--red);font-weight:600}
+@media(max-width:520px){
+  .call-lines li{grid-template-columns:1fr}
+  .call-sheet header .btn{padding-inline:8px}
+  .call-actions{gap:8px}
+  .call-sheet textarea{min-height:9em}
+}

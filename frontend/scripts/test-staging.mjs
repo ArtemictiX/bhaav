@@ -62,4 +62,38 @@ globalThis.fetch = async () => new Response('<html>Loading</html>')
 await assert.rejects(api.fetchHealth(), /unexpected response/)
 globalThis.fetch = async () => Response.json({ detail: 'Daily limit reached.' }, { status: 429 })
 await assert.rejects(api.fetchHealth(), /Daily limit reached/)
-console.log('PASS hosted origin guard, stalled response bodies, cancellation, single submission and error handling')
+
+// Negative-amount ambiguity & credit/discount preservation checks on money.ts
+const moneySource = stripTypeScriptTypes(readFileSync('src/utils/money.ts', 'utf8'))
+  .replace(/import\s+type\s+[^\n]+\n/, '')
+const moneyMod = await import('data:text/javascript;base64,' + Buffer.from(moneySource).toString('base64'))
+const negLabourQuote = {
+  document_type: 'estimate',
+  vendor_type: 'garage',
+  line_items: [
+    { id: 'r1', description: 'Oil', quantity: null, unit: null, rate: null, amount: '1,000', item_type: 'part', raw_text: null, readable: true },
+    { id: 'r2', description: 'Labour', quantity: null, unit: null, rate: null, amount: '-२००', item_type: 'labour', raw_text: null, readable: true },
+  ],
+  subtotal_stated: '800',
+  tax_lines: [],
+  discount: null,
+  total_stated: '800',
+  gstin_present: null,
+  terms: { warranty: null, timeline: null, payment: null, old_parts: null },
+  language: 'en-IN',
+}
+const validatedNeg = moneyMod.validateAndNormalizeQuote(negLabourQuote)
+assert.deepEqual(validatedNeg.errors, {})
+assert.equal(validatedNeg.normalized.line_items[1].amount, '-200')
+assert.equal(moneyMod.isAmbiguousNegativeItem(validatedNeg.normalized.line_items[1]), true)
+assert.equal(moneyMod.hasAmbiguousNegativeQuote(validatedNeg.normalized), true)
+const convertedDiscount = {
+  ...validatedNeg.normalized,
+  line_items: [
+    validatedNeg.normalized.line_items[0],
+    { ...validatedNeg.normalized.line_items[1], item_type: 'discount' },
+  ],
+}
+assert.equal(moneyMod.isAmbiguousNegativeItem(convertedDiscount.line_items[1]), false)
+assert.equal(moneyMod.hasAmbiguousNegativeQuote(convertedDiscount), false)
+console.log('PASS hosted origin guard, stalled response bodies, cancellation, single submission, error handling and negative-amount guard')

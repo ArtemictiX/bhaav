@@ -29,9 +29,10 @@ function formatRupee(raw: string | null | undefined): string {
   return cleaned ? `₹${cleaned}` : ''
 }
 
-function MeterBar({ label, value }: { label: string; value: number }) {
+function MeterBar({ label, value, risk = false }: { label: string; value: number; risk?: boolean }) {
   const pct = Math.round(Math.max(0, Math.min(1, value)) * 100)
-  const color = pct >= 70 ? 'var(--green)' : pct >= 45 ? 'var(--amber)' : 'var(--red)'
+  const score = risk ? 100 - pct : pct
+  const color = score >= 70 ? 'var(--green)' : score >= 45 ? 'var(--amber)' : 'var(--red)'
   return (
     <div className="meter-row">
       <div className="meter-head">
@@ -335,7 +336,10 @@ export function RehearsalPanel({
           <div className="chat-box">
             {messages.map((m, i) => (
               <div key={i} className={`bubble ${m.role}`}>
-                <div className="bubble-role">{m.role === 'vendor' ? `${vendorType} vendor` : 'You'}</div>
+                <div className="bubble-role">{m.role === 'user' ? 'You'
+                  : vendorType === 'hospital' ? 'Billing desk'
+                  : vendorType === 'import' || vendorType === 'export' ? 'Freight agent'
+                  : `${vendorType} vendor`}</div>
                 <div>{m.text}</div>
               </div>
             ))}
@@ -418,11 +422,16 @@ export function RehearsalPanel({
           <div className="section-label" style={{ marginTop: 0 }}>
             {meterHeading(meters?.source, isLiveMode)}
           </div>
-          {meters ? (
+          {meters?.source === 'abstain' ? <p>Couldn’t assess this turn. Try asking for a written breakdown.</p> : meters ? (
             <>
               <MeterBar label="Anchor Held" value={meters.anchor_held} />
               <MeterBar label="Politeness Kept" value={meters.politeness_kept} />
               <MeterBar label="Spec / Bill Requested" value={meters.spec_requested} />
+              {meters.amount_grounding != null && <MeterBar label="Amount accuracy" value={meters.amount_grounding} />}
+              {meters.escalation_risk != null && <MeterBar label="Escalation risk" value={meters.escalation_risk} risk />}
+              {meters.prior_vendor_commitment != null &&
+                <MeterBar label="Previous vendor promise" value={meters.prior_vendor_commitment} />}
+              {meters.source === 'sarvam-prism' && <p className="card-sub">Practice feedback only. Verify any change on a written bill.</p>}
               <div style={{ marginTop: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span className="card-sub">Vendor posture:</span>
                 <span
@@ -443,7 +452,7 @@ export function RehearsalPanel({
             </>
           ) : (
             <p className="card-sub">
-              Reply once to see {isLiveMode ? 'calibrated Prism' : 'simulated'} Anchor, Politeness, and Spec meters.
+              Reply once to see {isLiveMode ? 'Prism' : 'simulated'} feedback.
             </p>
           )}
           {coachTip && (

@@ -1,4 +1,4 @@
-import { SUPPORTED_LANGUAGES, type SpeechLangCode } from './types'
+import { BILL_TYPES, SUPPORTED_LANGUAGES, type SpeechLangCode } from './types'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { resolveSampleImageUrl, analyzeFile, analyzeSample, fetchHealth, fetchSamples, reauditQuote, speakVerdictApi } from './api'
 import { Header } from './Notebook'
@@ -10,6 +10,9 @@ import { FindingsPanel } from './components/FindingsPanel'
 import { OutcomeTracker } from './components/OutcomeTracker'
 import { QuestionsCard } from './components/QuestionsCard'
 import { RehearsalPanel } from './components/RehearsalPanel'
+import { VoiceAgentPanel } from './components/VoiceAgentPanel'
+import { Sahaayak } from './components/Sahaayak'
+import { ServicePlan, type SavedEstimate } from './components/ServicePlan'
 import { TelemetryStrip } from './components/TelemetryStrip'
 import type {
   AnalyzeResponse,
@@ -22,12 +25,15 @@ import type {
   TelemetryEvent,
   VerdictSpeakResponse,
 } from './types'
-import { validateAndNormalizeQuote } from './utils/money'
+import { isAmbiguousNegativeItem, validateAndNormalizeQuote } from './utils/money'
 
 const SAMPLE_PRIORITY: Record<string, number> = {
   synthetic_garage: 0,
   synthetic_landlord: 1,
   synthetic_contractor: 2,
+  synthetic_hospital: 3,
+  synthetic_import: 4,
+  synthetic_export: 5,
 }
 
 function sortSamples(list: SampleMeta[]): SampleMeta[] {
@@ -121,6 +127,10 @@ export default function App() {
   const [verdictSpeaking, setVerdictSpeaking] = useState(false)
   const [loadingElapsedSecs, setLoadingElapsedSecs] = useState(0)
   const [docSessionId, setDocSessionId] = useState(0)
+  const [practiceNote, setPracticeNote] = useState<string>()
+  const [savedEstimate, saveEstimate] = useState<SavedEstimate>()
+  const [comparisonVersion, resetComparison] = useState(0)
+  const [usingSnapshot, setUsingSnapshot] = useState(false)
 
   const debounceRef = useRef<number | null>(null)
   const analyzeAbortRef = useRef<AbortController | null>(null)
@@ -476,9 +486,9 @@ export default function App() {
     if (!quote || !audit) return null
     const flagMap = new Map(audit.row_flags.map((f) => [f.row_id, f]))
     const isEligible = (item: LineItem) => {
-      if (!item.readable) return false
+      if (!item.readable || isAmbiguousNegativeItem(item)) return false
       const flag = flagMap.get(item.id)
-      return Boolean(flag && !['clear', 'unreadable', 'abstain'].includes(flag.label))
+      return Boolean(flag && !['clear', 'unreadable', 'abstain', 'check_negative'].includes(flag.label))
     }
     if (rehearseRowId) {
       const match = quote.line_items.find((i) => i.id === rehearseRowId)
@@ -516,16 +526,22 @@ export default function App() {
     () =>
       quote
         ? quote.line_items.filter(
-            (i) => i.item_type !== 'tax' && i.item_type !== 'discount' && (!i.readable || i.amount === null),
+            (i) =>
+              isAmbiguousNegativeItem(i) ||
+              (i.item_type !== 'tax' && (!i.readable || i.amount === null)),
           ).length
         : 0,
+    [quote],
+  )
+  const hasNegativeReview = useMemo(
+    () => Boolean(quote?.line_items.some(isAmbiguousNegativeItem)),
     [quote],
   )
   const clarifyRowCount = useMemo(
     () =>
       audit
         ? audit.row_flags.filter(
-            (f) => !['clear', 'abstain', 'unreadable', 'math_mismatch'].includes(f.label),
+            (f) => !['clear', 'abstain', 'unreadable', 'math_mismatch', 'check_negative'].includes(f.label),
           ).length
         : 0,
     [audit],
@@ -544,21 +560,23 @@ export default function App() {
     return boxedItems.find(({ item }) => highlightedRowIds.includes(item.id)) ?? null
   }, [boxedItems, highlightedRowIds])
   const breakdownCounts = useMemo(() => {
-    if (!quote || !audit) return { math: 0, clarify: 0, unreadable: 0, clear: 0, total: 0 }
+    if (!quote || !audit) return { math: 0, clarify: 0, unreadable: 0, manual: 0, clear: 0, total: 0 }
     const flagMap = new Map(audit.row_flags.map((f) => [f.row_id, f]))
     let math = 0
     let clarify = 0
     let unreadable = 0
+    let manual = 0
     let clear = 0
     for (const item of quote.line_items) {
       if (item.item_type === 'tax' || item.item_type === 'discount') continue
       const f = flagMap.get(item.id)
-      if (!item.readable || f?.label === 'unreadable') unreadable++
+      if (!item.readable || isAmbiguousNegativeItem(item) || f?.label === 'unreadable' || f?.label === 'check_negative') unreadable++
       else if (f?.label === 'math_mismatch') math++
       else if (f?.label === 'clear') clear++
+      else if (!f || f.label === 'abstain') manual++
       else clarify++
     }
-    return { math, clarify, unreadable, clear, total: math + clarify + unreadable + clear }
+    return { math, clarify, unreadable, manual, clear, total: math + clarify + unreadable + manual + clear }
   }, [quote, audit])
 
   function handleStageClick(e: React.MouseEvent<HTMLDivElement>) {
@@ -608,31 +626,58 @@ export default function App() {
     : amberMathCount ? 'Check these charges' : 'Figures match'
   const focusFinding = audit?.math_findings.find(f => f.severity==='red') ?? audit?.math_findings[0]
   const evidence = !auditStale && !mathDiscrepancyConflict && redMathCount===1 && focusFinding?.code==='SUBTOTAL_MISMATCH' ? focusFinding : null
-  const eligible = quote?.line_items.filter(i=>i.readable && audit?.row_flags.some(f=>f.row_id===i.id && !['clear','unreadable','abstain'].includes(f.label))) ?? []
-  const context = activeSampleId ? (samples.find(s=>s.id===activeSampleId)?.synthetic ? 'Synthetic ' : '')+(quote?.vendor_type==='landlord'?'deposit settlement':(quote?.vendor_type==='contractor'?'painting estimate':'garage estimate')) : 'Your quote'
+  const eligible = quote?.line_items.filter(i=>i.readable && !isAmbiguousNegativeItem(i) && audit?.row_flags.some(f=>f.row_id===i.id && !['clear','unreadable','abstain','check_negative'].includes(f.label))) ?? []
+  const sector = (!auditStale && audit?.resolved_sector) || quote?.vendor_type || 'other'
+  const billName = sector !== 'other' ? BILL_TYPES[sector]?.toLowerCase() : 'quote'
+  const context = (activeSampleId ? 'Synthetic ' : 'Your ') + (billName || 'quote')
+  const callAvailable = health?.call_practice === true && !auditStale && !unreadableCount && !mathDiscrepancyConflict && (
+    (audit?.math_findings.length === 1 && focusFinding?.severity === 'red'
+      && ['ROW_ARITHMETIC_MISMATCH', 'SUBTOTAL_MISMATCH'].includes(focusFinding.code)
+      && !quote?.line_items.some(i => focusFinding.row_ids.includes(i.id) && ['discount','tax'].includes(i.item_type))) ||
+      (sector === 'hospital' && !audit?.math_findings.length && audit?.rule_findings.some(f => f.code === 'SEPARATE_CHARGE'))
+  )
+  const extraSamples = samples.filter(s => ['hospital', 'import', 'export'].includes(s.vendor_type))
+  const openSample = (sample: SampleMeta) => {
+    if (page !== 'practice') go('review')
+    void handleSelectSample(sample)
+  }
   return (
     <div className="app-shell">
       <Header page={page} resume={!!quote}/>
       <main id="paper" tabIndex={-1}>
-        {shownPair && <div hidden={page!=='compare'}><CompareView isLiveMode={isLiveMode} current={!auditStale && !activeSampleId && quote?.line_items.length ? quote : undefined}/></div>}
-        {page==='outcomes' && <OutcomeTracker vendorType={quote?.vendor_type ?? 'other'}/>}
+        {shownPair && <div hidden={page!=='compare'}><CompareView key={comparisonVersion} isLiveMode={isLiveMode} universal={health?.universal_bills}
+            saved={savedEstimate} onUseSnapshot={setUsingSnapshot}
+            current={!auditStale && !activeSampleId && quote?.line_items.length ? quote : undefined}/></div>}
+        {page==='outcomes' && <OutcomeTracker vendorType={sector} practiceNote={practiceNote}/>}
         <div hidden={!inQuote}>
           {(page==='home' || needsQuote) && <section className="landing">
             <div className="paper-slip">
               <h2>Try a sample</h2>
-              {samples.map(s=><button key={s.id} type="button" disabled={!health || !!loadingStage}
-                onClick={()=>{if(page!=='practice')go('review');void handleSelectSample(s)}}>
+              {samples.filter(s => !extraSamples.includes(s)).map(s=><button key={s.id} type="button" disabled={!health || !!loadingStage}
+                onClick={()=>openSample(s)}>
                 <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
                   <path d={s.vendor_type==='garage'?'M3 17v-5l3-7h12l3 7v5H3Zm0-6h18M5 17v3m14-3v3M6 14h3m6 0h3':s.vendor_type==='landlord'?'M2 11 12 3l10 8M5 9v12h14V9M10 21v-8h4v8':'M3 4h15v6H3zM18 7h3v6h-9v3M10 16h4v6h-4z'}/>
                 </svg>
-                {s.vendor_type==='garage'?'Garage estimate':s.vendor_type==='landlord'?'Deposit settlement':'Painting estimate'}
+                {BILL_TYPES[s.vendor_type] ?? s.title}
               </button>)}
+              {extraSamples.length > 0 && <details className="more-bills">
+                <summary>Hospital and trade bills</summary>
+                {extraSamples.map(s => <button key={s.id} type="button" disabled={!health || !!loadingStage}
+                  onClick={() => openSample(s)}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <path d={s.vendor_type === 'hospital' ? 'M4 22V3h16v19M1 22h22M9 22v-6h6v6M8 9h8m-4-4v8'
+                      : s.vendor_type === 'import' ? 'M3 13v8h18v-8M12 2v14M6 10l6 6 6-6'
+                      : 'M3 13v8h18v-8M12 16V2M6 8l6-6 6 6'} />
+                  </svg>
+                  {BILL_TYPES[s.vendor_type]}
+                </button>)}
+              </details>}
               {!samples.length && <p role="status">{connectionError?'Samples unavailable':'Loading samples…'}</p>}
               <small>All samples are synthetic</small>
             </div>
             <div className="welcome" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)void handleFileSelected(f)}}>
               <h1>{page==='practice'?'Choose a quote to practice with.':<>Check a quote before you <span className="ink-line">pay.</span></>}</h1>
-              <p>Check the totals, spot unclear charges and prepare a reply in your language.</p>
+              <p>Check an INR bill, ask about unclear fees and compare the final charge with your estimate.</p>
               <input
                 ref={fileInputRef}
                 type="file"
@@ -664,7 +709,7 @@ export default function App() {
               <button disabled={!health || !!loadingStage} className="text-action" onClick={()=>handleStartManualEntry()}>Enter items manually</button>
               {quote && <a className="text-action" href="#review">Resume quote</a>}
               {!health ? !connectionError && <small role="status">Connecting to BHAAV. This can take a minute.</small>
-                : <small>{isLiveMode?'Redact personal details before sending a PNG, JPEG or PDF to Sarvam. Limit 8 MB.':'Demo mode. Enter figures beside a redacted photo.'}</small>}
+                : <small>{isLiveMode?'Remove names, QR codes, medical details and shipment IDs before uploading to Sarvam. INR only, up to 8 MB.':'Demo mode. Enter INR figures beside a redacted photo.'}</small>}
               {connectionError && <div className="banner red" role="alert">
                 {connectionError}
                 <button className="btn" type="button" onClick={() => {
@@ -749,10 +794,13 @@ export default function App() {
               <div className="review-layout">
                 <div className="paper-slip">
                   <h2>{context}</h2>
+                  {!auditStale && audit.sector_reason && <small>{audit.sector_reason} <a href="#items">Change bill type</a></small>}
                   <dl>
                     <div><dt>Stated total</dt><dd>{money(quote.total_stated)}</dd></div>
-                    {!auditStale && quote.total_stated == null && audit.item_sum != null &&
+                    {!auditStale && (quote.total_stated == null || audit.credit_total != null) && audit.item_sum != null &&
                       <div><dt>Sum of items before tax and discount</dt><dd>{money(audit.item_sum)}</dd></div>}
+                    {!auditStale && audit.credit_total != null &&
+                      <div><dt>Credits and discounts</dt><dd>{money(audit.credit_total)}</dd></div>}
                     <div><dt>Line items</dt><dd>{quote.line_items.length}</dd></div>
                     {!auditStale && <><div><dt>Items to clarify</dt><dd>{clarifyRowCount}</dd></div>
                     <div><dt>Rule and term checks</dt><dd>{audit.rule_findings.length+audit.quote_flags.length}</dd></div></>}
@@ -766,8 +814,8 @@ export default function App() {
                         {breakdownCounts.clarify > 0 && (
                           <span className="seg seg-amber" style={{ flexGrow: breakdownCounts.clarify }} />
                         )}
-                        {breakdownCounts.unreadable > 0 && (
-                          <span className="seg seg-grey" style={{ flexGrow: breakdownCounts.unreadable }} />
+                        {breakdownCounts.unreadable + breakdownCounts.manual > 0 && (
+                          <span className="seg seg-grey" style={{ flexGrow: breakdownCounts.unreadable + breakdownCounts.manual }} />
                         )}
                         {breakdownCounts.clear > 0 && (
                           <span className="seg seg-green" style={{ flexGrow: breakdownCounts.clear }} />
@@ -777,6 +825,7 @@ export default function App() {
                         {breakdownCounts.math > 0 && <span><i className="dot seg-red" />{breakdownCounts.math} math error</span>}
                         {breakdownCounts.clarify > 0 && <span><i className="dot seg-amber" />{breakdownCounts.clarify} to clarify</span>}
                         {breakdownCounts.unreadable > 0 && <span><i className="dot seg-grey" />{breakdownCounts.unreadable} unreadable</span>}
+                        {breakdownCounts.manual > 0 && <span><i className="dot seg-grey" />{breakdownCounts.manual} to review manually</span>}
                         {breakdownCounts.clear > 0 && <span><i className="dot seg-green" />{breakdownCounts.clear} clear</span>}
                       </div>
                     </div>
@@ -790,9 +839,17 @@ export default function App() {
                     <p>The printed subtotal differs from the item sum. Ask the vendor to confirm it before paying.</p>
                     <dl><div><dt>Sum of items</dt><dd>{money(evidence.expected)}</dd></div><div><dt>Printed subtotal</dt><dd>{money(evidence.actual)}</dd></div></dl>
                   </div> : <p>{auditStale || mathDiscrepancyConflict || redMathCount>1 ? verdictHeadline : focusFinding?.message || verdictHeadline}</p>}
-                  {unreadableCount>0 && <p className="banner amber">Unreadable lines ({unreadableCount}). Check the original before relying on totals.</p>}
+                  {unreadableCount>0 && <p className="banner amber">{hasNegativeReview ? `Lines need review (${unreadableCount}). Confirm negative figures or unreadable rows against the original before relying on totals.` : `Unreadable lines (${unreadableCount}). Check the original before relying on totals.`}</p>}
                   <div className="tools">
                     <button className="btn btn-primary" disabled={auditStale} onClick={()=>go(unreadableCount||mathDiscrepancyConflict?'items':'reply')}>{unreadableCount || mathDiscrepancyConflict?'Review items':'Prepare reply'}</button>
+                    {callAvailable && normalizedQuoteState && (
+                      <VoiceAgentPanel key={docSessionId} quote={normalizedQuoteState.normalized} live={isLiveMode}
+                        onNote={setPracticeNote} />
+                    )}
+                    {health?.sahaayak && !auditStale &&
+                      (health.universal_bills || ['garage','landlord','contractor','hospital','import','export'].includes(sector)) &&
+                      <Sahaayak key={docSessionId} sector={sector === 'other' ? 'general' : sector}
+                        enabled={isLiveMode && health.samvaad_available === true} />}
                   </div>
                   <div className="tools">
                     <select className="lang-select" aria-label="Verdict language" value={verdictLang} onChange={e=>{invalidateVerdict();setVerdictLang(e.target.value as SpeechLangCode)}}>
@@ -826,6 +883,16 @@ export default function App() {
                 </section>
               </div>
             </>}
+            {page==='review' && health?.universal_bills && !auditStale && normalizedQuoteState &&
+              !['landlord','retail','pharmacy'].includes(sector) && !/invoice|final bill/i.test(quote.document_type) &&
+              <ServicePlan key={docSessionId} quote={normalizedQuoteState.normalized} synthetic={!!activeSampleId}
+                previous={savedEstimate} save={next => {
+                  if (usingSnapshot) {
+                    resetComparison(v => v + 1)
+                    setUsingSnapshot(false)
+                  }
+                  saveEstimate(next)
+                }}/>}
             {page==='items' && <>
               <div className="page-title"><h1>Check the items</h1><button disabled={auditStale} className="btn btn-primary" onClick={()=>go('review')}>{auditStale?'Check entries':'Review quote'}</button></div>
               <p className="context">{context}. {imagePreviewUrl?'Select a row to find it on the original.':'Enter the figures exactly as printed.'}</p>
@@ -936,6 +1003,8 @@ export default function App() {
                 </div>
 
                 <EditableLineItemTable
+                  universal={health?.universal_bills}
+                  detected={auditStale ? undefined : audit.resolved_sector ?? undefined}
                   quote={quote}
                   rowFlags={audit.row_flags}
                   reauditing={reauditing}
@@ -987,7 +1056,7 @@ export default function App() {
                   {page==='practice' && (
                     <RehearsalPanel
                       key={`${docSessionId}-${quote.vendor_type}-${liveRehearseRow?.id ?? 'none'}-${lang}`}
-                      vendorType={quote.vendor_type}
+                      vendorType={sector}
                       targetRow={liveRehearseRow}
                       targetFlag={liveRehearseFlag}
                       normalizedAmount={liveRehearseNormalizedAmount}
@@ -1008,7 +1077,7 @@ export default function App() {
         </div>
       </main>
       <footer className="footnote"><details><summary>Privacy and limitations</summary>
-        <p>BHAAV checks arithmetic and missing details. It does not estimate market prices or provide legal or tax advice. {isLiveMode?'Redact personal details before uploading. Documents go to Sarvam for processing.':'Demo mode uses sample results. Photos stay in the browser. Entered figures go to the audit server.'}</p>
+        <p>BHAAV checks INR amounts and missing billing details. It cannot determine treatment needs, insurance coverage, customs liability or fair prices. {isLiveMode?'Redact personal and medical details before uploading. Documents go to Sarvam for processing.':'Demo photos stay in the browser. Entered descriptions and figures go to the audit server.'}</p>
       </details></footer>
     </div>
   )
