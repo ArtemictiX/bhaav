@@ -1,5 +1,9 @@
+import { SUPPORTED_LANGUAGES, type SpeechLangCode } from './types'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { analyzeFile, analyzeSample, fetchHealth, fetchSamples, reauditQuote, speakVerdictApi } from './api'
+import { resolveSampleImageUrl, analyzeFile, analyzeSample, fetchHealth, fetchSamples, reauditQuote, speakVerdictApi } from './api'
+import { Header } from './Notebook'
+import { go, money, usePage } from './navigation'
+import './notebook.css'
 import { CompareView } from './components/CompareView'
 import { EditableLineItemTable } from './components/EditableLineItemTable'
 import { FindingsPanel } from './components/FindingsPanel'
@@ -61,8 +65,36 @@ function makeManualEmptyQuote(): Quote {
   }
 }
 
+function hasBox(item: LineItem) {
+  const box = item.bbox_norm
+  return Array.isArray(box) && box.length === 4 &&
+    box.every(n => Number.isFinite(n) && n >= 0 && n <= 1) &&
+    box[0] < box[2] && box[1] < box[3]
+}
+
+function RowExcerpt({ src, item, rowNum }: { src: string; item: LineItem; rowNum: number }) {
+  const [pageRatio, setPageRatio] = useState<number>()
+  const [, top, , bottom] = item.bbox_norm!
+  // Keep the full width. OCR can locate just the description and omit the price.
+  const heightRatio = pageRatio && pageRatio * (bottom - top) * 1.16
+  return (
+    <div className="proof-crop-window" style={heightRatio ? {
+      aspectRatio: 1 / heightRatio,
+      maxWidth: 204 / heightRatio,
+    } : undefined}>
+      <img
+        src={src}
+        alt={`Cropped bill excerpt for ${item.description || `row ${rowNum}`}`}
+        onLoad={({ currentTarget }) => setPageRatio(currentTarget.naturalHeight / currentTarget.naturalWidth)}
+        style={{ transform: `translateY(-${(top + bottom) * 50}%)` }}
+      />
+    </div>
+  )
+}
+
 export default function App() {
-  const [topView, setTopView] = useState<'audit' | 'compare'>('audit')
+  const {page,shownPair} = usePage()
+  const [verdictLang,setVerdictLang]=useState<SpeechLangCode>("hi-IN")
   const [health, setHealth] = useState<HealthResponse | null>(null)
   const [samples, setSamples] = useState<SampleMeta[]>([])
   const [activeSampleId, setActiveSampleId] = useState<string | null>(null)
@@ -80,7 +112,6 @@ export default function App() {
   const [inputErrors, setInputErrors] = useState<Record<string, string>>({})
   const [auditStale, setAuditStale] = useState(false)
 
-  const [deckTab, setDeckTab] = useState<'findings' | 'questions' | 'rehearse'>('findings')
   const [rehearseRowId, setRehearseRowId] = useState<string | null>(null)
   const [rehearseFocusSignal, setRehearseFocusSignal] = useState(0)
   const [highlightedRowIds, setHighlightedRowIds] = useState<string[]>([])
@@ -158,13 +189,14 @@ export default function App() {
       const seq = ++analyzeSeqRef.current
 
       setLoadingStage('Checking sample charges…')
+      setZoomed(false)
       setError(null)
       setInputErrors({})
       setAuditStale(false)
       setActiveSampleId(sample.id)
       setDocSessionId((n) => n + 1)
       setUploadedFile(null)
-      setPreviewSafely(sample.image_url, false)
+      setPreviewSafely(resolveSampleImageUrl(sample.image_url), false)
       setAnalysis(null)
       invalidateVerdict()
       ++auditSeqRef.current
@@ -180,7 +212,7 @@ export default function App() {
         setAnalysis(res)
         setQuote(res.quote)
         setTelemetry(res.telemetry)
-        setDeckTab('findings')
+
       } catch (err: unknown) {
         if (seq !== analyzeSeqRef.current || (err instanceof DOMException && err.name === 'AbortError')) return
         setError(err instanceof Error ? err.message : 'Could not analyze sample')
@@ -193,16 +225,19 @@ export default function App() {
 
   useEffect(() => {
     const controller = new AbortController()
-    fetchHealth(controller.signal)
-      .then(setHealth)
-      .catch(() => {})
+    const healthCheck=fetchHealth(controller.signal)
+    healthCheck.then(setHealth)
+      .catch(()=>{if(!controller.signal.aborted)setError('Could not verify the connection. Please retry.')})
     fetchSamples(controller.signal)
       .then((list) => {
         const ordered = sortSamples(list)
         setSamples(ordered)
-        if (ordered.length > 0) {
-          void handleSelectSample(ordered[0])
-        }
+        const preset = new URLSearchParams(location.search).get('sample')
+        const chosen = ordered.find(s => s.id === 'synthetic_' + preset)
+        if (chosen) void healthCheck.then(status => {
+          if (status.mode==='fixture' && !controller.signal.aborted && !analyzeSeqRef.current) void handleSelectSample(chosen)
+        }).catch(()=>{})
+
       })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === 'AbortError') return
@@ -212,6 +247,11 @@ export default function App() {
   }, [handleSelectSample])
 
   async function handleFileSelected(file: File, force = false) {
+    if (!health) { setError('Cannot verify the upload mode. Retry the connection first.'); return }
+    if (!isLiveMode && (!['image/jpeg','image/png'].includes(file.type) || file.size > 8388608)) {
+      setError('Choose a PNG or JPEG up to 8 MB for local entry.')
+      return
+    }
     analyzeAbortRef.current?.abort()
     auditAbortRef.current?.abort()
     if (debounceRef.current) window.clearTimeout(debounceRef.current)
@@ -235,8 +275,7 @@ export default function App() {
     setRehearseRowId(null)
 
     if (!isLiveMode) {
-      // Honest up-front fixture demo fallback (no futile API call or backend-env error leak)
-      setError('Live OCR extraction is disabled in Fixture Demo Mode. Enter items manually beside your image or choose a preloaded sample above.')
+      handleStartManualEntry(true)
       return
     }
 
@@ -247,7 +286,7 @@ export default function App() {
       setAnalysis(res)
       setQuote(res.quote)
       setTelemetry(res.telemetry)
-      setDeckTab('findings')
+      if(['','#home','#review'].includes(location.hash))go('review')
     } catch (err: unknown) {
       if (seq !== analyzeSeqRef.current || (err instanceof DOMException && err.name === 'AbortError')) return
       const msg = err instanceof Error ? err.message : 'Upload failed'
@@ -257,7 +296,7 @@ export default function App() {
     }
   }
 
-  function handleQuoteEdited(nextQuote: Quote) {
+  function handleQuoteEdited(nextQuote: Quote, source = activeSampleId) {
     invalidateVerdict()
     auditAbortRef.current?.abort()
     ++auditSeqRef.current
@@ -282,7 +321,7 @@ export default function App() {
       const seq = ++auditSeqRef.current
       setReauditing(true)
       try {
-        const nextAudit = await reauditQuote(normalized, langRef.current, activeSampleId, controller.signal)
+        const nextAudit = await reauditQuote(normalized, langRef.current, source, controller.signal)
         if (seq !== auditSeqRef.current) return
         setError(null)
         setAuditStale(false)
@@ -364,16 +403,18 @@ export default function App() {
     setRehearseRowId(null)
     setHighlightedRowIds([])
     invalidateVerdict()
-    setDeckTab('findings')
+
     setError(null)
     setInputErrors({})
     setAuditStale(false)
-    handleQuoteEdited(blank)
+    go('items')
+    setLoadingStage(null)
+    handleQuoteEdited(blank, null)
   }
 
   const sourceCardRef = useRef<HTMLDivElement | null>(null)
 
-  async function handleSpeakVerdict(targetLang: LangCode) {
+  async function handleSpeakVerdict(targetLang: SpeechLangCode) {
     if (!quote || auditStale || verdictSpeaking) return
     const { normalized, errors } = validateAndNormalizeQuote(quote)
     if (Object.keys(errors).length > 0) return
@@ -398,6 +439,7 @@ export default function App() {
   }
 
   function handleHighlightRows(rowIds: string[]) {
+    go('items')
     setHighlightedRowIds(rowIds)
     window.requestAnimationFrame(() => {
       sourceCardRef.current?.scrollIntoView({ block: 'nearest' })
@@ -407,7 +449,7 @@ export default function App() {
   function handleRehearseRow(item: LineItem, _flag?: RowFlag) {
     setHighlightedRowIds([item.id])
     setRehearseRowId(item.id)
-    setDeckTab('rehearse')
+    go('practice')
     setRehearseFocusSignal((n) => n + 1)
     window.requestAnimationFrame(() => {
       deckSectionRef.current?.scrollIntoView({ block: 'start' })
@@ -485,10 +527,31 @@ export default function App() {
       quote
         ? quote.line_items
             .map((item, idx) => ({ item, rowNum: idx + 1 }))
-            .filter(({ item }) => Array.isArray(item.bbox_norm) && item.bbox_norm.length === 4)
+            .filter(({ item }) => hasBox(item))
         : [],
     [quote],
   )
+  const selectedProofRow = useMemo(() => {
+    if (!highlightedRowIds.length) return boxedItems[0] ?? null
+    return boxedItems.find(({ item }) => highlightedRowIds.includes(item.id)) ?? null
+  }, [boxedItems, highlightedRowIds])
+  const breakdownCounts = useMemo(() => {
+    if (!quote || !audit) return { math: 0, clarify: 0, unreadable: 0, clear: 0, total: 0 }
+    const flagMap = new Map(audit.row_flags.map((f) => [f.row_id, f]))
+    let math = 0
+    let clarify = 0
+    let unreadable = 0
+    let clear = 0
+    for (const item of quote.line_items) {
+      if (item.item_type === 'tax' || item.item_type === 'discount') continue
+      const f = flagMap.get(item.id)
+      if (!item.readable || f?.label === 'unreadable') unreadable++
+      else if (f?.label === 'math_mismatch') math++
+      else if (f?.label === 'clear') clear++
+      else clarify++
+    }
+    return { math, clarify, unreadable, clear, total: math + clarify + unreadable + clear }
+  }, [quote, audit])
 
   function handleStageClick(e: React.MouseEvent<HTMLDivElement>) {
     if (boxedItems.length === 0) return
@@ -529,101 +592,43 @@ export default function App() {
     ((analysis !== null && (!quote || quote.line_items.length === 0) && preflight?.proceed_recommended !== false) ||
       (error !== null && uploadedFile !== null && !quote))
 
+  const needsQuote = !quote && !loadingStage && !uploadedFile
+  const inQuote = page !== 'compare' && page !== 'outcomes'
+  const title = auditStale ? 'Check the entries' : mathDiscrepancyConflict ? 'Conflicting checks'
+    : redMathCount ? (mathDiscrepancyDisplay ? money(mathDiscrepancyDisplay)+' difference' : redMathCount+' checks failed')
+    : unreadableCount || audit?.math_status === 'inconclusive' ? 'Incomplete figures'
+    : amberMathCount ? 'Check these charges' : 'Figures match'
+  const focusFinding = audit?.math_findings.find(f => f.severity==='red') ?? audit?.math_findings[0]
+  const evidence = !auditStale && !mathDiscrepancyConflict && redMathCount===1 && focusFinding?.code==='SUBTOTAL_MISMATCH' ? focusFinding : null
+  const eligible = quote?.line_items.filter(i=>i.readable && audit?.row_flags.some(f=>f.row_id===i.id && !['clear','unreadable','abstain'].includes(f.label))) ?? []
+  const context = activeSampleId ? (samples.find(s=>s.id===activeSampleId)?.synthetic ? 'Synthetic ' : '')+(quote?.vendor_type==='landlord'?'deposit settlement':(quote?.vendor_type==='contractor'?'painting estimate':'garage estimate')) : 'Your quote'
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <div>
-          <div className="brand-wrap">
-            <h1 className="brand-title">BHAAV</h1>
-            <span className="brand-devanagari">भाव</span>
-          </div>
-          <p className="brand-tag">
-            Check quote totals and GST, then ask for a breakdown in Hindi or English.
-          </p>
-        </div>
-
-        <div className="topbar-controls">
-          <div className="mode-tabs">
-            <button
-              type="button"
-              aria-pressed={topView === 'audit'}
-              className={`mode-tab ${topView === 'audit' ? 'active' : ''}`}
-              onClick={() => setTopView('audit')}
-            >
-              Audit quote
-            </button>
-            <button
-              type="button"
-              aria-pressed={topView === 'compare'}
-              className={`mode-tab ${topView === 'compare' ? 'active' : ''}`}
-              onClick={() => setTopView('compare')}
-            >
-              Compare bills
-            </button>
-          </div>
-          {health && (
-            <span className={`status-pill ${isLiveMode ? 'live' : ''}`}>
-              <span className="status-dot" />
-              {isLiveMode ? 'Live Sarvam' : 'Fixture Demo Mode'}
-            </span>
-          )}
-        </div>
-      </header>
-
-      {topView === 'compare' ? (
-        <CompareView isLiveMode={isLiveMode} />
-      ) : (
-        <>
-          <section className="intake-bar">
-            <label className="mobile-samples">
-              Try a sample
-              <select
-                value={activeSampleId ?? ''}
-                onChange={(event) => {
-                  const sample = samples.find(s => s.id === event.target.value)
-                  if (sample) void handleSelectSample(sample)
-                }}
-              >
-                <option value="" disabled>Choose a sample</option>
-                {samples.map(s => <option key={s.id} value={s.id}>{s.title.replace(/\s*\(DEMO-\d+\)$/, '')}</option>)}
-              </select>
-            </label>
-            <div className="sample-switcher">
-              <div className="sample-strip" role="group" aria-label="Preloaded sample quotes">
-                {samples.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    aria-pressed={activeSampleId === s.id}
-                    className={`sample-tab ${activeSampleId === s.id ? 'active' : ''}`}
-                    onClick={() => void handleSelectSample(s)}
-                  >
-                    <span className="sample-tab-title">{s.title}</span>
-                    <span className="vendor-chip">{s.vendor_type}</span>
-                  </button>
-                ))}
-              </div>
-              {activeSampleId && (
-                <p className="sample-active-desc">
-                  {samples.find((s) => s.id === activeSampleId)?.description}
-                </p>
-              )}
+      <Header page={page} resume={!!quote}/>
+      <main id="paper" tabIndex={-1}>
+        {shownPair && <div hidden={page!=='compare'}><CompareView isLiveMode={isLiveMode} current={!auditStale && !activeSampleId && quote?.line_items.length ? quote : undefined}/></div>}
+        {page==='outcomes' && <OutcomeTracker vendorType={quote?.vendor_type ?? 'other'}/>}
+        <div hidden={!inQuote}>
+          {(page==='home' || needsQuote) && <section className="landing">
+            <div className="paper-slip">
+              <h2>Try a sample</h2>
+              {samples.map(s=><button key={s.id} type="button" disabled={!!loadingStage}
+                onClick={()=>{if(page!=='practice')go('review');void handleSelectSample(s)}}>
+                <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                  <path d={s.vendor_type==='garage'?'M3 17v-5l3-7h12l3 7v5H3Zm0-6h18M5 17v3m14-3v3M6 14h3m6 0h3':s.vendor_type==='landlord'?'M2 11 12 3l10 8M5 9v12h14V9M10 21v-8h4v8':'M3 4h15v6H3zM18 7h3v6h-9v3M10 16h4v6h-4z'}/>
+                </svg>
+                {s.vendor_type==='garage'?'Garage estimate':s.vendor_type==='landlord'?'Deposit settlement':'Painting estimate'}
+              </button>)}
+              {!samples.length && <p role="status">{error?'Samples unavailable':'Loading samples…'}</p>}
+              <small>All samples are synthetic</small>
             </div>
-
-            <div
-              className="upload-box"
-              onClick={() => (isLiveMode ? fileInputRef.current?.click() : handleStartManualEntry())}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => {
-                e.preventDefault()
-                const f = e.dataTransfer.files[0]
-                if (f) void handleFileSelected(f)
-              }}
-            >
+            <div className="welcome" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)void handleFileSelected(f)}}>
+              <h1>{page==='practice'?'Choose a quote to practice with.':<>Check a quote before you <span className="ink-line">pay.</span></>}</h1>
+              <p>Check the totals, spot unclear charges and prepare a reply in your language.</p>
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/png,image/jpeg,application/pdf"
+                accept={isLiveMode ? "image/png,image/jpeg,application/pdf" : "image/png,image/jpeg"}
                 style={{ display: 'none' }}
                 onChange={(e) => {
                   const f = e.target.files?.[0]
@@ -643,76 +648,20 @@ export default function App() {
                   e.target.value = ''
                 }}
               />
-              {isLiveMode ? (
-                <>
-                  <strong>Upload Your Estimate</strong>
-                  <span>PNG, JPEG, or PDF (≤ 8 MB) · or drop here</span>
-                  <div className="upload-actions">
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        fileInputRef.current?.click()
-                      }}
-                    >
-                      Choose File
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        cameraInputRef.current?.click()
-                      }}
-                    >
-                      Camera
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <strong>Fixture Demo Mode</strong>
-                  <span>Live OCR uploads are off in demo mode</span>
-                  <div className="upload-actions">
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        handleStartManualEntry()
-                      }}
-                    >
-                      Enter Items Manually
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      title="Attach a local image for side-by-side manual entry"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        fileInputRef.current?.click()
-                      }}
-                    >
-                      View Photo
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      title="Snap a photo with your phone camera for side-by-side manual entry"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        cameraInputRef.current?.click()
-                      }}
-                    >
-                      Camera
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-          </section>
 
+              <div className="tools">
+                <button disabled={!health || !!loadingStage} className="btn btn-primary" onClick={()=>fileInputRef.current?.click()}><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 4v16M4 12h16"/></svg>Add a quote</button>
+                <button disabled={!health || !!loadingStage} className="btn" onClick={()=>cameraInputRef.current?.click()}><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2"><path d="M2 7h5l2-3h6l2 3h5v13H2Z"/><circle cx="12" cy="13" r="4"/></svg>Camera</button>
+              </div>
+              <button disabled={!!loadingStage} className="text-action" onClick={()=>handleStartManualEntry()}>Enter items manually</button>
+              {quote && <a className="text-action" href="#review">Resume quote</a>}
+              <small>{isLiveMode?'Redact personal details before sending a PNG, JPEG or PDF to Sarvam. Limit 8 MB.':'Demo mode. Enter figures beside a redacted photo.'}</small>
+            </div>
+          </section>}
+          {page!=='home' && !needsQuote && <nav className="quote-path" aria-label="Quote tasks">
+            <a href="#home">New quote</a>
+            {(['review','items','reply'] as const).map((p,i)=><a key={p} href={'#'+p} aria-current={page===p?'page':undefined}>{['Review','Items','Reply'][i]}</a>)}
+          </nav>}
           {loadingStage && (
             <div className="banner amber" role="status">
               <span>{loadingStage}</span>
@@ -728,13 +677,13 @@ export default function App() {
               {quote && auditStale && !Object.keys(inputErrors).length && (
                 <button type="button" className="btn" onClick={() => handleQuoteEdited(quote)}>Retry checks</button>
               )}
-              {!samples.length && <button className="btn" type="button" onClick={() => window.location.reload()}>Retry connection</button>}
+              {(!health || !samples.length) && <button className="btn" type="button" onClick={() => window.location.reload()}>Retry connection</button>}
             </div>}
 
-          {preflight && (!preflight.proceed_recommended || preflight.warnings.length > 0) && (
+          {page!=='home' && preflight && (!preflight.proceed_recommended || preflight.warnings.length > 0) && (
             <div className="banner amber">
               <div>
-                <strong>Clef Visual Pre-Flight:</strong> {preflight.warnings.join('; ') || 'Document quality warning.'}
+                <strong>Document check</strong> {preflight.warnings.join('; ') || 'Document quality warning.'}
               </div>
               {!preflight.proceed_recommended && uploadedFile && isLiveMode && (
                 <button
@@ -777,42 +726,73 @@ export default function App() {
             </div>
           )}
 
-          {quote && audit && quote.line_items.length > 0 && (
-            <>
-              {verdictHeadline && (
-                <div className={`verdict-strip ${auditStale ? 'suspended-panel' : ''}`}>
-                  <div className="verdict-copy">
-                    <strong>{verdictHeadline}</strong>
-                    <span>{auditStale ? 'Check the edited line before using the reply.' : 'Check the figures against the bill before sending your WhatsApp reply.'}</span>
+
+          {page!=='home' && !!quote && !audit && !loadingStage && !error && <p role="status">Checking the figures…</p>}
+          {quote && audit && quote.line_items.length>0 && <>
+            {page==='review' && <>
+              <div className="review-layout">
+                <div className="paper-slip">
+                  <h2>{context}</h2>
+                  <dl>
+                    <div><dt>Stated total</dt><dd>{money(quote.total_stated)}</dd></div>
+                    {!auditStale && quote.total_stated == null && audit.item_sum != null &&
+                      <div><dt>Sum of items before tax and discount</dt><dd>{money(audit.item_sum)}</dd></div>}
+                    <div><dt>Line items</dt><dd>{quote.line_items.length}</dd></div>
+                    {!auditStale && <><div><dt>Items to clarify</dt><dd>{clarifyRowCount}</dd></div>
+                    <div><dt>Rule and term checks</dt><dd>{audit.rule_findings.length+audit.quote_flags.length}</dd></div></>}
+                  </dl>
+                  {!auditStale && breakdownCounts.total > 0 && (
+                    <div className="breakdown-wrap" aria-label="Line item audit breakdown">
+                      <div className="breakdown-bar" role="presentation">
+                        {breakdownCounts.math > 0 && (
+                          <span className="seg seg-red" style={{ flexGrow: breakdownCounts.math }} />
+                        )}
+                        {breakdownCounts.clarify > 0 && (
+                          <span className="seg seg-amber" style={{ flexGrow: breakdownCounts.clarify }} />
+                        )}
+                        {breakdownCounts.unreadable > 0 && (
+                          <span className="seg seg-grey" style={{ flexGrow: breakdownCounts.unreadable }} />
+                        )}
+                        {breakdownCounts.clear > 0 && (
+                          <span className="seg seg-green" style={{ flexGrow: breakdownCounts.clear }} />
+                        )}
+                      </div>
+                      <div className="breakdown-legend">
+                        {breakdownCounts.math > 0 && <span><i className="dot seg-red" />{breakdownCounts.math} math error</span>}
+                        {breakdownCounts.clarify > 0 && <span><i className="dot seg-amber" />{breakdownCounts.clarify} to clarify</span>}
+                        {breakdownCounts.unreadable > 0 && <span><i className="dot seg-grey" />{breakdownCounts.unreadable} unreadable</span>}
+                        {breakdownCounts.clear > 0 && <span><i className="dot seg-green" />{breakdownCounts.clear} clear</span>}
+                      </div>
+                    </div>
+                  )}
+                  {hasClarifications && !auditStale && <small>{money(clarifyExposureDisplay)} in items need detail. This amount is not a saving.</small>}
+                  <a href="#items" className="text-action">{imagePreviewUrl?'See original and edit items':'Edit items'}</a>
+                </div>
+                <section>
+                  <h1 aria-live="polite">{title}</h1>
+                  {evidence ? <div className="proof">
+                    <p>The printed subtotal differs from the item sum. Ask the vendor to confirm it before paying.</p>
+                    <dl><div><dt>Sum of items</dt><dd>{money(evidence.expected)}</dd></div><div><dt>Printed subtotal</dt><dd>{money(evidence.actual)}</dd></div></dl>
+                  </div> : <p>{auditStale || mathDiscrepancyConflict || redMathCount>1 ? verdictHeadline : focusFinding?.message || verdictHeadline}</p>}
+                  {unreadableCount>0 && <p className="banner amber">Unreadable lines ({unreadableCount}). Check the original before relying on totals.</p>}
+                  <div className="tools">
+                    <button className="btn btn-primary" disabled={auditStale} onClick={()=>go(unreadableCount||mathDiscrepancyConflict?'items':'reply')}>{unreadableCount || mathDiscrepancyConflict?'Review items':'Prepare reply'}</button>
                   </div>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      disabled={auditStale || verdictSpeaking}
-                      onClick={() => void handleSpeakVerdict('hi-IN')}
-                    >
-                      {verdictSpeaking ? 'Preparing…' : isLiveMode ? 'Hear in Hindi (सुनें)' : 'Read in Hindi (हिंदी)'}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      disabled={auditStale}
-                      onClick={() => {
-                        setDeckTab('questions')
-                        deckSectionRef.current?.focus({ preventScroll: true })
-                        deckSectionRef.current?.scrollIntoView({ block: 'start' })
-                      }}
-                    >
-                      WhatsApp Reply
-                    </button>
+                  <div className="tools">
+                    <select className="lang-select" aria-label="Verdict language" value={verdictLang} onChange={e=>{invalidateVerdict();setVerdictLang(e.target.value as SpeechLangCode)}}>
+                      {SUPPORTED_LANGUAGES.map(l=><option key={l.code} disabled={!isLiveMode && !['hi-IN','en-IN'].includes(l.code)} value={l.code}>{l.name}{!isLiveMode && !['hi-IN','en-IN'].includes(l.code)?' (live only)':''}</option>)}
+                    </select>
+                    <button className="btn" disabled={auditStale||verdictSpeaking} onClick={()=>void handleSpeakVerdict(verdictLang)}>{verdictSpeaking?'Preparing…':isLiveMode?'Listen':'Read verdict'}</button>
                   </div>
                   {verdictSpeech && (
                     <div className="verdict-audio-box">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <strong>{verdictSpeech.audio_base64 ? 'Spoken verdict' : 'Verdict text'} ({verdictSpeech.lang === 'hi-IN' ? 'हिंदी' : 'English'})</strong>
+                        <strong>{verdictSpeech.audio_base64 ? 'Spoken verdict' : 'Verdict text'} ({SUPPORTED_LANGUAGES.find(l=>l.code===verdictSpeech.lang)?.native ?? verdictSpeech.lang})</strong>
                         <span className="badge grey">
-                          {verdictSpeech.audio_base64 ? `Bulbul (${verdictSpeech.source})` : 'Fixture script (live voice uses Bulbul v4 Flash)'}
+                          {verdictSpeech.audio_base64 ? `Bulbul (${verdictSpeech.source})`
+                            : verdictSpeech.source === 'fixture' ? 'Demo mode'
+                            : verdictSpeech.lang !== verdictLang ? 'Translation unavailable. Showing English.'
+                            : 'Audio unavailable. Read the verdict below.'}
                         </span>
                       </div>
                       <p style={{ margin: '6px 0 0', fontSize: '0.86rem' }}>{verdictSpeech.script}</p>
@@ -826,95 +806,20 @@ export default function App() {
                       )}
                     </div>
                   )}
-                </div>
-              )}
 
-              <nav className="mobile-jumps" aria-label="Audit shortcuts">
-                <button type="button" className="btn" onClick={() => {
-                  const heading = document.getElementById('ledger-heading')
-                  heading?.focus({ preventScroll: true })
-                  heading?.scrollIntoView({ block: 'start' })
-                }}>Check items</button>
-                <button type="button" className="btn" onClick={() => {
-                    setDeckTab('findings')
-                    deckSectionRef.current?.focus({ preventScroll: true })
-                    deckSectionRef.current?.scrollIntoView({ block: 'start' })
-                  }}>View findings</button>
-              </nav>
-              <section className={`summary-bar ${auditStale ? 'suspended-panel' : ''}`}>
-                <div className="kpi-card">
-                  <div className="kpi-label">Stated Quote Total</div>
-                  <div className="kpi-value">
-                    {quote.total_stated ? `₹${quote.total_stated}` : '—'}
-                  </div>
-                  <div className="kpi-sub">
-                    {quote.line_items.length} line item(s), {quote.vendor_type}
-                  </div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-label">Arithmetic Check</div>
-                  <div
-                    className={`kpi-value ${
-                      redMathCount > 0
-                        ? 'red'
-                        : audit.math_status === 'inconclusive' || amberMathCount > 0
-                          ? 'amber'
-                          : 'green'
-                    }`}
-                  >
-                    {redMathCount > 0
-                      ? mathDiscrepancyConflict
-                        ? 'Conflicting checks'
-                        : mathDiscrepancyDisplay
-                          ? `₹${mathDiscrepancyDisplay}`
-                          : `${redMathCount} checks failed`
-                      : audit.math_status === 'inconclusive'
-                        ? 'Inconclusive'
-                        : amberMathCount > 0
-                          ? `${amberMathCount} Check(s)`
-                          : 'Verified OK'}
-                  </div>
-                  <div className="kpi-sub">
-                    {redMathCount > 0
-                      ? mathDiscrepancyConflict
-                        ? `${redMathCount} conflicting checks (combined sum withheld)`
-                        : unreadableCount > 0
-                          ? `${redMathCount} confirmed error(s); ${unreadableCount} unreadable row(s) — subtotal unverified`
-                          : `${redMathCount} mismatch(es)${amberMathCount ? `, ${amberMathCount} amber check(s)` : ''} (not confirmed savings)`
-                      : audit.math_status === 'inconclusive'
-                        ? `${unreadableCount || 1} unreadable or incomplete row(s)`
-                        : amberMathCount > 0
-                          ? 'No red mismatch; review amber check'
-                          : 'Readable arithmetic reconciles'}
-                  </div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-label">Items to Clarify</div>
-                  <div className={`kpi-value ${clarifyRowCount === 0 ? 'green' : ''}`}>
-                    {clarifyRowCount > 0 ? `${clarifyRowCount} item${clarifyRowCount === 1 ? '' : 's'}` : 'None flagged'}
-                  </div>
-                  <div className="kpi-sub">
-                    {hasClarifications
-                      ? `Covers ₹${clarifyExposureDisplay} in quoted lines — ask for specs/breakup (not a math error or savings)`
-                      : 'No vague or missing-spec rows flagged'}
-                  </div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-label">India Rule &amp; Term Checks</div>
-                  <div className="kpi-value">
-                    {audit.rule_findings.length + audit.quote_flags.length}
-                  </div>
-                  <div className="kpi-sub">Statutory &amp; omission notes</div>
-                </div>
-              </section>
-
-              <section className="workspace-grid">
-                <div className="card" ref={sourceCardRef}>
+                </section>
+              </div>
+            </>}
+            {page==='items' && <>
+              <div className="page-title"><h1>Check the items</h1><button disabled={auditStale} className="btn btn-primary" onClick={()=>go('review')}>{auditStale?'Check entries':'Review quote'}</button></div>
+              <p className="context">{context}. {imagePreviewUrl?'Select a row to find it on the original.':'Enter the figures exactly as printed.'}</p>
+              <section className={imagePreviewUrl?"workspace-grid":"workspace-grid no-photo"}>
+                <div className="card" hidden={!imagePreviewUrl} ref={sourceCardRef}>
                   <div className="card-header">
                     <div>
                       <h2 className="card-title">Source Document</h2>
                       <span className="card-sub">
-                        Click a row or finding to light up its bounding box on the bill
+                        Select a line to locate it on the document.
                       </span>
                     </div>
                     {imagePreviewUrl && (
@@ -927,6 +832,18 @@ export default function App() {
                       </button>
                     )}
                   </div>
+                  {imagePreviewUrl && selectedProofRow && (
+                    <div className="proof-crop-card" aria-label={`Zoomed excerpt for row ${selectedProofRow.rowNum}`}>
+                      <div className="proof-crop-head">
+                        <strong>Row {selectedProofRow.rowNum} excerpt</strong>
+                        <span>
+                          {selectedProofRow.item.description || 'Line item'}
+                          {selectedProofRow.item.amount ? ` (${money(selectedProofRow.item.amount)})` : ''}
+                        </span>
+                      </div>
+                      <RowExcerpt key={imagePreviewUrl} src={imagePreviewUrl} {...selectedProofRow} />
+                    </div>
+                  )}
                   <div className={`image-frame ${zoomed ? 'zoomed' : ''}`}>
                     {imagePreviewUrl ? (
                       <div className="image-overlay-stage" onClick={handleStageClick}>
@@ -1009,48 +926,38 @@ export default function App() {
                   inputErrors={inputErrors}
                   highlightedRowIds={highlightedRowIds}
                   onSelectRow={(rid) => setHighlightedRowIds([rid])}
-                  onQuoteChange={handleQuoteEdited}
+                  onQuoteChange={(q)=>handleQuoteEdited(q)}
                   onRehearseRow={handleRehearseRow}
                 />
               </section>
 
-              <section ref={deckSectionRef} tabIndex={-1} aria-label="Audit details" className="card">
-                <div className="deck-tabs">
-                  <button
-                    type="button"
-                    className={`deck-tab ${deckTab === 'findings' ? 'active' : ''}`}
-                    onClick={() => setDeckTab('findings')}
-                  >
-                    Findings &amp; India Rules ({audit.math_findings.length + audit.rule_findings.length})
-                  </button>
-                  <button
-                    type="button"
-                    className={`deck-tab ${deckTab === 'questions' ? 'active' : ''}`}
-                    onClick={() => setDeckTab('questions')}
-                  >
-                    Questions &amp; WhatsApp
-                  </button>
-                  <button
-                    type="button"
-                    className={`deck-tab ${deckTab === 'rehearse' ? 'active' : ''}`}
-                    onClick={() => setDeckTab('rehearse')}
-                  >
-                    Rehearse pushback
-                  </button>
-                </div>
 
+            </>}
+            {page==='reply' && <div className="page-title"><h1>Prepare a reply</h1><a className="btn" href="#practice">Practice first</a></div>}
+            {page==='practice' && <>
+              <h1>Practice a reply</h1>
+              <label className="topic">{context}
+                {eligible.length>0 && <select aria-label="Charge to discuss" value={liveRehearseRow?.id??''} onChange={e=>setRehearseRowId(e.target.value)}>
+                  {!liveRehearseRow && <option disabled value="">Choose an item</option>}
+                  {eligible.map(i=><option key={i.id} value={i.id}>{i.description} ({money(i.amount)})</option>)}
+                </select>}
+              </label>
+            </>}
+            <section className="task-body" hidden={page==='items'||page==='home'} ref={deckSectionRef} tabIndex={-1} aria-label="Quote details">
                 <div className="deck-body">
-                  {deckTab === 'findings' && (
+                  {page === 'review' && <details className="notes"><summary>All findings and terms ({audit.math_findings.length + audit.rule_findings.length + audit.quote_flags.length})</summary>
                     <FindingsPanel
                       audit={audit}
                       lineItems={quote.line_items}
                       stale={auditStale}
                       onHighlightRows={handleHighlightRows}
                     />
-                  )}
-                  {deckTab === 'questions' && (
+                  </details>}
+                  <div hidden={page!=='reply'}>
                     <QuestionsCard
                       key={docSessionId}
+                      isLiveMode={isLiveMode}
+                      onTelemetry={evts=>setTelemetry(prev=>[...prev.slice(-8),...evts])}
                       questions={audit.questions}
                       whatsappDrafts={audit.whatsapp_drafts}
                       whatsappComposer={audit.whatsapp_composer}
@@ -1060,10 +967,10 @@ export default function App() {
                       hasInputErrors={Object.keys(inputErrors).length > 0}
                       onLangChange={(next) => void handleLangSwitch(next)}
                     />
-                  )}
-                  {deckTab === 'rehearse' && (
+                  </div>
+                  {page==='practice' && (
                     <RehearsalPanel
-                      key={`${quote.vendor_type}-${liveRehearseRow?.id ?? 'none'}-${lang}`}
+                      key={`${docSessionId}-${quote.vendor_type}-${liveRehearseRow?.id ?? 'none'}-${lang}`}
                       vendorType={quote.vendor_type}
                       targetRow={liveRehearseRow}
                       targetFlag={liveRehearseFlag}
@@ -1079,17 +986,14 @@ export default function App() {
                 </div>
               </section>
 
-              <OutcomeTracker vendorType={quote.vendor_type} />
-            </>
-          )}
 
-          <TelemetryStrip events={telemetry} />
-        </>
-      )}
-
-      <footer className="footer-disclaimer">
-        Not legal, tax, or financial advice. BHAAV never guesses fair market prices. BHAAV does not store user uploads locally; in Live mode, Sarvam Document AI documentation notes an 8-day default job retention window.
-      </footer>
+            {page==='review' && <details className="notes"><summary>How the checks ran</summary><TelemetryStrip events={telemetry}/></details>}
+          </>}
+        </div>
+      </main>
+      <footer className="footnote"><details><summary>Privacy and limitations</summary>
+        <p>BHAAV checks arithmetic and missing details. It does not estimate market prices or provide legal or tax advice. {isLiveMode?'Redact personal details before uploading. Documents go to Sarvam for processing.':'Demo mode uses sample results. Photos stay in the browser. Entered figures go to the audit server.'}</p>
+      </details></footer>
     </div>
   )
 }

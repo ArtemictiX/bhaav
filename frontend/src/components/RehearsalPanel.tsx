@@ -71,16 +71,22 @@ export function RehearsalPanel({
   const [suggestions, setSuggestions] = useState<string[]>([])
   const [audioSrc, setAudioSrc] = useState<string | null>(null)
   const [input, setInput] = useState('')
+  const [speechStage, setSpeechStage] = useState<'idle' | 'transcribing' | 'review'>('idle')
   const [loading, setLoading] = useState(Boolean(targetRow) && !stale)
   const [recording, setRecording] = useState(false)
   const [recordSecs, setRecordSecs] = useState(0)
   const [error, setError] = useState<string | null>(null)
 
+  const [localClip,setLocalClip]=useState('')
+  const [asking,setAsking]=useState(false)
+  const turnRequest=useRef<AbortController | null>(null)
+  const mounted=useRef(false)
+  useEffect(()=>()=>{if(localClip) URL.revokeObjectURL(localClip)},[localClip])
   const recorderRef = useRef<MediaRecorder | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const chunksRef = useRef<Blob[]>([])
   const timerRef = useRef<number | null>(null)
-  const inputRef = useRef<HTMLInputElement | null>(null)
+  const inputRef = useRef<HTMLTextAreaElement | null>(null)
   const onTelemetryRef = useRef(onTelemetry)
 
   useEffect(() => {
@@ -98,7 +104,10 @@ export function RehearsalPanel({
 
   // Always clean up microphone stream & timers on unmount or navigation
   useEffect(() => {
+    mounted.current=true
     return () => {
+      mounted.current=false
+      turnRequest.current?.abort()
       if (timerRef.current) window.clearInterval(timerRef.current)
       if (recorderRef.current && recorderRef.current.state !== 'inactive') {
         try {
@@ -163,11 +172,14 @@ export function RehearsalPanel({
     const cleaned = text.trim()
     const nextHistory: RehearseMessage[] = [...messages, { role: 'user', text: cleaned }]
     setMessages(nextHistory)
+    setSpeechStage('idle')
     setInput('')
     setLoading(true)
     setError(null)
 
     try {
+      const controller=new AbortController()
+      turnRequest.current=controller
       const res = await sendRehearsalTurnApi({
         vendor_type: vendorType,
         row_id: targetRow.id,
@@ -177,7 +189,8 @@ export function RehearsalPanel({
         lang,
         history: messages,
         user_text: cleaned,
-      })
+      },controller.signal)
+      if(!mounted.current)return
       setMessages([...nextHistory, { role: 'vendor', text: res.vendor_reply }])
       setMeters(res.meters)
       setCoachTip(res.coach_tip)
@@ -185,6 +198,9 @@ export function RehearsalPanel({
       setAudioSrc(res.audio_base64 && res.audio_mime ? `data:${res.audio_mime};base64,${res.audio_base64}` : null)
       if (res.telemetry.length) onTelemetryRef.current(res.telemetry)
     } catch (err: unknown) {
+      if (!mounted.current) return
+      setMessages(messages)
+      setInput(cleaned)
       setError(err instanceof Error ? err.message : 'Turn failed')
     } finally {
       setLoading(false)
@@ -197,16 +213,15 @@ export function RehearsalPanel({
       return
     }
     setError(null)
-    if (!isLiveMode) {
-      setError('Live Saaras v4 mic transcription is available in Live Sarvam mode — type your reply or tap a suggestion below.')
-      return
-    }
-    if (!navigator.mediaDevices?.getUserMedia) {
+
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
       setError('Microphone recording is not supported in this browser — type or click a reply chip below.')
       return
     }
     try {
+      setAsking(true)
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      if(!mounted.current){stream.getTracks().forEach(t=>t.stop());return}
       streamRef.current = stream
       const rec = new MediaRecorder(stream)
       chunksRef.current = []
@@ -220,16 +235,30 @@ export function RehearsalPanel({
         setRecording(false)
         setRecordSecs(0)
         const blob = new Blob(chunksRef.current, { type: rec.mimeType || 'audio/webm' })
+        if(!isLiveMode){
+          if(blob.size)setLocalClip(URL.createObjectURL(blob))
+          else setError('No audio captured. Try again or type your reply.')
+          return
+        }
+        setSpeechStage('transcribing')
         setLoading(true)
         try {
-          const tr = await transcribeAudioApi(blob)
+          if (!mounted.current) return
+          const controller=new AbortController()
+          turnRequest.current=controller
+          const tr = await transcribeAudioApi(blob,controller.signal)
+          if (!mounted.current) return
           if (tr.telemetry.length) onTelemetryRef.current(tr.telemetry)
           if (tr.transcript.trim()) {
-            await sendTurn(tr.transcript)
+            setInput(previous => [previous.trim(), tr.transcript.trim()].filter(Boolean).join(' '))
+            setSpeechStage('review')
+            window.requestAnimationFrame(() => inputRef.current?.focus())
           } else {
+            setSpeechStage('idle')
             setError('No speech detected — type your reply or tap a suggestion below.')
           }
         } catch (err: unknown) {
+          setSpeechStage('idle')
           setError(err instanceof Error ? err.message : 'Transcription failed')
         } finally {
           setLoading(false)
@@ -239,24 +268,22 @@ export function RehearsalPanel({
       rec.start()
       setRecording(true)
       setRecordSecs(0)
-      timerRef.current = window.setInterval(() => {
-        setRecordSecs((s) => {
-          if (s + 1 >= 28) {
-            rec.stop()
-            return 28
-          }
-          return s + 1
-        })
-      }, 1000)
+      const started=performance.now()
+      timerRef.current=window.setInterval(()=>{
+        const seconds=Math.floor((performance.now()-started)/1000)
+        setRecordSecs(seconds)
+        if(seconds>=28 && rec.state==='recording')rec.stop()
+      },250)
     } catch {
-      setError('Microphone permission denied — type your reply or tap a quick suggestion below.')
-    }
+      streamRef.current?.getTracks().forEach(t=>t.stop())
+      setError('Microphone unavailable. Type a reply or choose a suggestion.')
+    } finally { if(mounted.current)setAsking(false) }
   }
 
   if (!targetRow) {
     return (
       <p className="card-sub">
-        Click <strong>Rehearse</strong> on any flagged row in the ledger above to practice pushing back on that charge. Rows marked clear or abstained after edits are excluded from rehearsal.
+        No eligible charge in this quote. <a href="#home">Choose a sample</a> or check the items.
       </p>
     )
   }
@@ -277,10 +304,10 @@ export function RehearsalPanel({
             {displayAmt ? ` (${displayAmt})` : ''}
           </strong>
           <div className="card-sub">
-            Practice at home before calling —{' '}
+
             {isLiveMode
               ? 'Sarvam Prism steers the vendor response from your tone & specificity.'
-              : 'Fixture Demo uses simulated vendor responses & meters until Live Sarvam mode is enabled.'}
+              : 'Simulated vendor. Listen back locally, then type your answer for feedback.'}
           </div>
         </div>
         <div className="mode-tabs">
@@ -312,7 +339,7 @@ export function RehearsalPanel({
                 <div>{m.text}</div>
               </div>
             ))}
-            {loading && <div className="card-sub">Vendor is responding…</div>}
+            {loading && <div className="card-sub" role="status">{speechStage === 'transcribing' ? 'Transcribing your reply…' : 'Vendor is responding…'}</div>}
           </div>
 
           {audioSrc && (
@@ -328,7 +355,7 @@ export function RehearsalPanel({
                   key={idx}
                   type="button"
                   className="reply-chip"
-                  disabled={loading || stale}
+                  disabled={asking || recording || loading || stale}
                   onClick={() => void sendTurn(s)}
                 >
                   Try: {s}
@@ -337,6 +364,7 @@ export function RehearsalPanel({
             </div>
           )}
 
+          {localClip && <audio controls src={localClip} aria-label="Your practice recording" />}
           <form
             className="rehearse-form"
             onSubmit={(e) => {
@@ -352,27 +380,37 @@ export function RehearsalPanel({
                 type="button"
                 className={`btn ${recording ? 'btn-primary' : ''}`}
                 onClick={() => void toggleMic()}
-                disabled={loading || stale}
+                disabled={asking || ((loading || stale) && !recording)}
                 title={
                   isLiveMode
                     ? 'Push-to-talk (auto-stops at 28s for Saaras v4 REST)'
-                    : 'Voice mic requires Live Sarvam mode'
+                    : 'Record a local practice clip'
                 }
               >
-                {recording ? `Stop (${recordSecs}s / 28s)` : 'Mic (≤28s)'}
+                {recording ? `Stop (${recordSecs}s / 28s)` : asking?'Allow microphone…':'Record voice'}
               </button>
-              <input
+              <textarea
+                rows={speechStage === 'review' ? 4 : 2}
                 id="rehearse-reply-input"
                 ref={inputRef}
                 value={input}
                 placeholder={lang === 'hi-IN' ? 'अपना जवाब लिखें या बोलें…' : 'Type or speak your pushback…'}
                 onChange={(e) => setInput(e.target.value)}
-                disabled={loading || stale}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && speechStage !== 'review') {
+                    e.preventDefault()
+                    e.currentTarget.form?.requestSubmit()
+                  }
+                }}
+                disabled={asking || recording || loading || stale}
               />
-              <button type="submit" className="btn btn-primary" disabled={loading || stale || !input.trim()}>
+              <button type="submit" className="btn btn-primary" disabled={asking || recording || loading || stale || !input.trim()}>
                 Send
               </button>
             </div>
+            {speechStage === 'review' && <span className="card-sub" role="status">
+              {lang === 'hi-IN' ? 'भेजने से पहले रकम और सामान का नाम जाँच लें।' : 'Check the amount and item name before sending.'}
+            </span>}
           </form>
         </div>
 

@@ -1,5 +1,15 @@
-import { useState } from 'react'
-import type { LangCode, LineItem, Question, WhatsAppComposer } from '../types'
+import { Success } from '../Notebook'
+import { useEffect, useRef, useState } from 'react'
+import { translateDraftApi } from '../api'
+import {
+  SUPPORTED_LANGUAGES,
+  type LangCode,
+  type LineItem,
+  type Question,
+  type SpeechLangCode,
+  type TelemetryEvent,
+  type WhatsAppComposer,
+} from '../types'
 
 interface Props {
   questions: Question[]
@@ -7,10 +17,14 @@ interface Props {
   whatsappComposer?: WhatsAppComposer | null
   lineItems?: LineItem[]
   lang: LangCode
+  isLiveMode?: boolean
   stale?: boolean
   hasInputErrors?: boolean
   onLangChange: (lang: LangCode) => void
+  onTelemetry?: (events: TelemetryEvent[]) => void
 }
+
+const REGIONAL_LANGUAGES = SUPPORTED_LANGUAGES.filter((l) => l.code !== 'en-IN' && l.code !== 'hi-IN')
 
 export function QuestionsCard({
   questions,
@@ -18,12 +32,25 @@ export function QuestionsCard({
   whatsappComposer,
   lineItems = [],
   lang,
+  isLiveMode = false,
   stale = false,
   hasInputErrors = false,
   onLangChange,
+  onTelemetry,
 }: Props) {
   const rowNames = new Map(lineItems.map((i) => [i.id, i.description.trim()]))
   const [waLang, setWaLang] = useState<'hinglish' | 'en' | 'hi'>('hinglish')
+  const [regionalLang, setRegionalLang] = useState<SpeechLangCode | ''>('')
+  const [translatedDraft, setTranslatedDraft] = useState<{
+    sourceEn: string
+    lang: SpeechLangCode
+    text: string
+    source: string
+  } | null>(null)
+  const [translating, setTranslating] = useState(false)
+  const [translateErr, setTranslateErr] = useState<string | null>(null)
+  const translateAbortRef = useRef<AbortController | null>(null)
+
   const [copiedText, setCopiedText] = useState('')
   const [copyFailed, setCopyFailed] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -34,17 +61,87 @@ export function QuestionsCard({
   const selected = points.filter(point => hidden.get(point.id) !== point.en)
   const selectedCount = selected.length
   const rawWa = whatsappDrafts[waLang] || whatsappDrafts.en || ''
+  const rawEnWa = whatsappDrafts.en || rawWa
   const numbered = selected.map((point, i) => `${i + 1}. ${point[waLang]}`).join('\n')
-  const currentWa = !whatsappComposer || !points.length
+  const numberedEn = selected.map((point, i) => `${i + 1}. ${point.en}`).join('\n')
+  const baseWa = !whatsappComposer || !points.length
     ? rawWa
     : selectedCount
       ? [whatsappComposer.opener[waLang], numbered, whatsappComposer.closer?.[waLang]]
           .filter(Boolean).join('\n\n')
       : ''
+  const baseEnWa = !whatsappComposer || !points.length
+    ? rawEnWa
+    : selectedCount
+      ? [whatsappComposer.opener.en, numberedEn, whatsappComposer.closer?.en]
+          .filter(Boolean).join('\n\n')
+      : ''
+
+  // A new source invalidates even an in-flight translation.
+  const [translationSource, setTranslationSource] = useState(baseEnWa)
+  if (translationSource !== baseEnWa) {
+    setTranslationSource(baseEnWa)
+    setRegionalLang('')
+    setTranslatedDraft(null)
+    setTranslating(false)
+    setTranslateErr(null)
+  }
+  useEffect(() => () => translateAbortRef.current?.abort(), [baseEnWa])
+
+  const activeRegional =
+    regionalLang && translatedDraft && translatedDraft.lang === regionalLang && translatedDraft.sourceEn === baseEnWa
+      ? translatedDraft
+      : null
+  const generated = regionalLang ? activeRegional?.text ?? '' : baseWa
+  const editKey=regionalLang||waLang
+  const [edits,setEdits] = useState<Record<string,{base:string,text:string}>>({})
+  const edited = edits[editKey]
+  const currentWa = edited?.base === generated ? edited.text : generated
+
+  async function handleRegionalChange(next: SpeechLangCode | '') {
+    translateAbortRef.current?.abort()
+    setRegionalLang(next)
+    setTranslateErr(null)
+    if (!next || !baseEnWa) {
+      setTranslatedDraft(null)
+      setTranslating(false)
+      return
+    }
+    const controller = new AbortController()
+    translateAbortRef.current = controller
+    setTranslating(true)
+    try {
+      const res = await translateDraftApi(baseEnWa, next, controller.signal)
+      if (controller.signal.aborted) return
+      setTranslatedDraft({
+        sourceEn: baseEnWa,
+        lang: next,
+        text: res.translated_text,
+        source: res.source,
+      })
+      if (res.telemetry.length && onTelemetry) onTelemetry(res.telemetry)
+    } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === 'AbortError') return
+      setRegionalLang('')
+      setTranslateErr(err instanceof Error ? err.message : 'Could not translate. Showing your original draft.')
+      setTranslatedDraft(null)
+    } finally {
+      if (!controller.signal.aborted) setTranslating(false)
+    }
+  }
 
   const copied = copiedText !== '' && copiedText === currentWa
 
+  function allowChange(){
+    if (translating) return false
+    if (!Object.keys(edits).length) {setRegionalLang('');return true}
+    if (!window.confirm('Changing points replaces edited drafts in all languages. Continue?')) return false
+    setRegionalLang('');setEdits({})
+    return true
+  }
+
   function togglePoint(point: WhatsAppComposer['points'][number]) {
+    if (!allowChange()) return
     setHidden(prev => {
       const next = new Map(prev)
       if (next.get(point.id) === point.en) next.delete(point.id)
@@ -54,6 +151,7 @@ export function QuestionsCard({
   }
 
   function handleToggleAllPoints() {
+    if (!allowChange()) return
     setHidden(selectedCount === 0 ? new Map() : new Map(points.map(p => [p.id, p.en])))
   }
 
@@ -81,7 +179,7 @@ export function QuestionsCard({
         <div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
             <div className="section-label" style={{ margin: 0 }}>
-              Polite Diagnostic Questions (Max 3)
+              Questions to ask
             </div>
             <div className="mode-tabs">
               <button
@@ -123,21 +221,59 @@ export function QuestionsCard({
 
         <div className="wa-box">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <strong style={{ fontSize: '0.88rem', color: '#14532d' }}>Copy-Ready WhatsApp Reply</strong>
+            <strong style={{ fontSize: '0.88rem', color: '#14532d' }}>WhatsApp reply</strong>
             <div className="mode-tabs">
               {(['hinglish', 'en', 'hi'] as const).map((k) => (
                 <button
                   key={k}
                   type="button"
-                  className={`mode-tab ${waLang === k ? 'active' : ''}`}
+                  className={`mode-tab ${!regionalLang && waLang === k ? 'active' : ''}`}
                   disabled={stale}
-                  onClick={() => setWaLang(k)}
+                  onClick={() => {
+                    translateAbortRef.current?.abort()
+                    setTranslating(false)
+                    setRegionalLang('')
+                    setTranslateErr(null)
+                    setWaLang(k)
+                  }}
                 >
                   {k === 'hinglish' ? 'Hinglish' : k === 'hi' ? 'हिंदी' : 'English'}
                 </button>
               ))}
             </div>
           </div>
+
+          <div className="wa-regional-row">
+            <label htmlFor="wa-regional-select" className="card-sub">
+              Regional translation
+            </label>
+            <select
+              id="wa-regional-select"
+              className="lang-select"
+              value={regionalLang}
+              disabled={!isLiveMode || stale || translating || !baseEnWa}
+              onChange={(e) => void handleRegionalChange(e.target.value as SpeechLangCode | '')}
+            >
+              <option value="">{isLiveMode ? 'Select language (9 more)…' : '9 more Indian languages (Live mode)…'}</option>
+              {REGIONAL_LANGUAGES.map((opt) => (
+                <option key={opt.code} value={opt.code}>
+                  {opt.native} ({opt.name})
+                </option>
+              ))}
+            </select>
+            {translating && <span className="card-sub">Translating…</span>}
+            {activeRegional && activeRegional.source === 'fixture' && (
+              <span className="card-sub">Live Sarvam Translate converts this draft to {REGIONAL_LANGUAGES.find((l) => l.code === activeRegional.lang)?.name}.</span>
+            )}
+            {activeRegional && activeRegional.source === 'abstain' && (
+              <span className="card-sub">Kept verified English draft to protect exact rupee amounts.</span>
+            )}
+          </div>
+          {translateErr && (
+            <p role="alert" className="wa-error">
+              {translateErr}
+            </p>
+          )}
 
           {points.length > 0 && (
             <div className="wa-picker-wrap">
@@ -175,21 +311,20 @@ export function QuestionsCard({
             </div>
           )}
 
-          <pre className="wa-pre">
-            {currentWa ||
-              (points.length > 0 && selectedCount === 0
-                ? 'Select at least one point above to build your WhatsApp reply.'
-                : 'No draft available. Review the line items and try again.')}
-          </pre>
+          {generated ? <label className="draft-label">Edit before sharing
+            <textarea className="wa-pre" rows={8} value={currentWa} disabled={stale}
+              onChange={e=>setEdits({...edits,[editKey]:{base:generated,text:e.target.value}})}/>
+            </label> : <p>{points.length?'Select a point to include in the reply.':'No draft available for this quote.'}</p>}
+          {currentWa!==generated && <button className="text-action" onClick={()=>setEdits({...edits,[editKey]:{base:generated,text:generated}})}>Restore suggested text</button>}
           {copyFailed && (
             <p role="alert" className="wa-error">
               Clipboard unavailable. Select the draft above and copy it manually.
             </p>
           )}
           <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-            <span className="card-sub">Check the amounts before sending.</span>
-            <button type="button" className="btn btn-primary btn-sm" disabled={stale || !currentWa} onClick={handleCopy}>
-              {hasInputErrors ? 'Fix Ledger First' : stale ? 'Checking amounts…' : copied ? 'Copied!' : 'Copy WhatsApp Text'}
+            <span className="card-sub">Check amounts before sending.</span>
+            <button type="button" className="btn btn-primary btn-sm" disabled={stale || !currentWa.trim()} onClick={handleCopy}>
+              {hasInputErrors ? 'Fix Ledger First' : stale ? 'Checking amounts…' : copied ? <><Success/> Copied</> : 'Copy reply'}
             </button>
           </div>
         </div>

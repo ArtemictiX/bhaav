@@ -3,6 +3,38 @@ export type ItemType = 'part' | 'labour' | 'tax' | 'discount' | 'fee' | 'other' 
 export type Severity = 'red' | 'amber' | 'grey'
 export type MathStatus = 'ok' | 'issues' | 'inconclusive'
 export type LangCode = 'hi-IN' | 'en-IN'
+export type SpeechLangCode =
+  | 'hi-IN'
+  | 'bn-IN'
+  | 'ta-IN'
+  | 'te-IN'
+  | 'mr-IN'
+  | 'gu-IN'
+  | 'kn-IN'
+  | 'ml-IN'
+  | 'pa-IN'
+  | 'od-IN'
+  | 'en-IN'
+
+export interface LanguageOption {
+  code: SpeechLangCode
+  name: string
+  native: string
+}
+
+export const SUPPORTED_LANGUAGES: LanguageOption[] = [
+  { code: 'hi-IN', name: 'Hindi', native: 'हिंदी' },
+  { code: 'bn-IN', name: 'Bengali', native: 'বাংলা' },
+  { code: 'ta-IN', name: 'Tamil', native: 'தமிழ்' },
+  { code: 'te-IN', name: 'Telugu', native: 'తెలుగు' },
+  { code: 'mr-IN', name: 'Marathi', native: 'मराठी' },
+  { code: 'gu-IN', name: 'Gujarati', native: 'ગુજરાતી' },
+  { code: 'kn-IN', name: 'Kannada', native: 'ಕನ್ನಡ' },
+  { code: 'ml-IN', name: 'Malayalam', native: 'മലയാളം' },
+  { code: 'pa-IN', name: 'Punjabi', native: 'ਪੰਜਾਬੀ' },
+  { code: 'od-IN', name: 'Odia', native: 'ଓଡ଼ିଆ' },
+  { code: 'en-IN', name: 'English', native: 'English' },
+]
 
 export interface HealthResponse {
   status: string
@@ -142,6 +174,7 @@ export interface WhatsAppComposer {
 }
 
 export interface AuditResult {
+  item_sum?: string | null
   whatsapp_composer?: WhatsAppComposer | null
   math_findings: MathFinding[]
   math_status: MathStatus
@@ -231,9 +264,16 @@ export interface TranscribeResponse {
 
 export interface VerdictSpeakResponse {
   script: string
-  lang: LangCode
+  lang: SpeechLangCode
   audio_base64: string | null
   audio_mime: string | null
+  source: string
+  telemetry: TelemetryEvent[]
+}
+
+export interface TranslateDraftResponse {
+  translated_text: string
+  target_lang: SpeechLangCode
   source: string
   telemetry: TelemetryEvent[]
 }

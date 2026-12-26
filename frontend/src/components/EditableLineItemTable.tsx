@@ -10,7 +10,7 @@ interface Props {
   highlightedRowIds?: string[]
   onSelectRow?: (rowId: string) => void
   onQuoteChange: (updated: Quote) => void
-  onRehearseRow: (item: LineItem, flag?: RowFlag) => void
+  onRehearseRow?: (item: LineItem, flag?: RowFlag) => void
 }
 
 function nextRowId(items: LineItem[]): string {
@@ -32,6 +32,7 @@ export function EditableLineItemTable({
   onQuoteChange,
   onRehearseRow,
 }: Props) {
+  const prefix=onRehearseRow?'':'compare-'
   const flagMap = new Map(rowFlags.map((f) => [f.row_id, f]))
 
   function hasValidAmount(raw: string | null | undefined): boolean {
@@ -112,9 +113,9 @@ export function EditableLineItemTable({
     <div className="card">
       <div className="card-header">
         <div>
-          <h2 id="ledger-heading" tabIndex={-1} className="card-title">Check line items</h2>
+          <h2 id={prefix+'ledger-heading'} tabIndex={-1} className="card-title">Check line items</h2>
           <span className="card-sub">
-            Edit any cell to fix OCR glitches — deterministic math recomputes server-side.
+            Correct a figure to recheck the totals.
           </span>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -134,7 +135,7 @@ export function EditableLineItemTable({
               <th style={{ textAlign: 'right' }}>Qty</th>
               <th style={{ textAlign: 'right' }}>Rate (₹)</th>
               <th style={{ textAlign: 'right' }}>Amount (₹)</th>
-              <th>What to check</th>
+              {onRehearseRow && <th>What to check</th>}
               <th>Actions</th>
             </tr>
           </thead>
@@ -253,19 +254,19 @@ export function EditableLineItemTable({
                       <div className="cell-hint">Amount needed</div>
                     )}
                   </td>
-                  <td className="col-flag" data-label="What to check">
+                  {onRehearseRow && <td className="col-flag" data-label="What to check">
                     <FlagBadge flag={flag} />
-                  </td>
+                  </td>}
                   <td className="col-actions" data-label="Actions">
                     <div className="row-action-group">
-                      {canRehearse && (
+                      {onRehearseRow && canRehearse && (
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"
                           aria-label={`Rehearse row ${index + 1}: ${item.description || 'line item'}`}
                           onClick={() => onRehearseRow(item, flag)}
                         >
-                          Rehearse
+                          Practice
                         </button>
                       )}
                       {quote.line_items.length > 1 && (
@@ -359,9 +360,9 @@ export function EditableLineItemTable({
           GSTIN printed on bill
         </label>
         <div className="total-field">
-          <label htmlFor="sub-input">Subtotal (₹)</label>
+          <label htmlFor={prefix+'sub-input'}>Subtotal (₹)</label>
           <input
-            id="sub-input"
+            id={prefix+'sub-input'}
             className={inputErrors['subtotal_stated'] ? 'cell-invalid' : ''}
             title={inputErrors['subtotal_stated'] ?? ''}
             value={quote.subtotal_stated ?? ''}
@@ -370,9 +371,9 @@ export function EditableLineItemTable({
           />
         </div>
         <div className="total-field">
-          <label htmlFor="disc-input">Discount (₹)</label>
+          <label htmlFor={prefix+'disc-input'}>Discount (₹)</label>
           <input
-            id="disc-input"
+            id={prefix+'disc-input'}
             className={inputErrors['discount'] ? 'cell-invalid' : ''}
             title={inputErrors['discount'] ?? ''}
             value={quote.discount ?? ''}
@@ -381,9 +382,9 @@ export function EditableLineItemTable({
           />
         </div>
         <div className="total-field">
-          <label htmlFor="tot-input">Total (₹)</label>
+          <label htmlFor={prefix+'tot-input'}>Total (₹)</label>
           <input
-            id="tot-input"
+            id={prefix+'tot-input'}
             className={inputErrors['total_stated'] ? 'cell-invalid' : ''}
             title={inputErrors['total_stated'] ?? ''}
             value={quote.total_stated ?? ''}

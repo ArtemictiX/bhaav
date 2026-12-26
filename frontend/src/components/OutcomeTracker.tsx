@@ -1,3 +1,4 @@
+import { Success } from '../Notebook'
 import { useEffect, useRef, useState } from 'react'
 import type { VendorType } from '../types'
 import { formatPaise, normalizeNumericInput, toPaise } from '../utils/money'
@@ -16,35 +17,53 @@ interface Props {
 
 const STORAGE_KEY = 'bhaav_confirmed_outcomes_v1'
 
-function loadEntries(): OutcomeEntry[] {
+function loadEntries(): { entries: OutcomeEntry[], raw: string | null, damaged: boolean } {
+  const empty = { entries: [], raw: null, damaged: false }
+  let raw: string | null
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw) as unknown
-    if (!Array.isArray(parsed)) return []
-    return parsed.filter(
-      (e): e is OutcomeEntry =>
-        Boolean(e) &&
-        typeof e === 'object' &&
-        typeof (e as OutcomeEntry).id === 'string' &&
-        typeof (e as OutcomeEntry).savedAmount === 'string',
-    )
+    raw = window.localStorage.getItem(STORAGE_KEY)
   } catch {
-    return []
+    return empty
   }
-}
-
-function saveEntries(entries: OutcomeEntry[]): boolean {
+  if (raw === null) return empty
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(entries))
-    return true
+    const entries = JSON.parse(raw)
+    if (Array.isArray(entries) && entries.every(e =>
+      e && typeof e.id === 'string' && typeof e.label === 'string' &&
+      typeof e.dateLabel === 'string' && typeof e.vendorType === 'string' &&
+      typeof e.savedAmount === 'string' && /^\d+(?:\.\d{1,2})?$/.test(e.savedAmount)
+    ) && new Set(entries.map(e => e.id)).size === entries.length) {
+      return { entries, raw, damaged: false }
+    }
   } catch {
-    return false
+    // Preserve the original records if this browser cannot decode them.
   }
+  return { ...empty, damaged: true }
 }
 
 export function OutcomeTracker({ vendorType }: Props) {
-  const [entries, setEntries] = useState<OutcomeEntry[]>(() => loadEntries())
+  const [category,setCategory]=useState<VendorType>(vendorType)
+  const [notice,setNotice] = useState('')
+  const [undo,setUndo] = useState<OutcomeEntry|null>(null)
+  const [initial] = useState(loadEntries)
+  const [entries, setEntries] = useState(initial.entries)
+  const snapshot = useRef(initial.raw)
+
+  function saveEntries(next: OutcomeEntry[]): boolean {
+    try {
+      if (initial.damaged || window.localStorage.getItem(STORAGE_KEY) !== snapshot.current) {
+        triggerStorageError('Saved adjustments changed in another tab. Reopen Outcomes to load them before retrying.')
+        return false
+      }
+      const raw = JSON.stringify(next)
+      window.localStorage.setItem(STORAGE_KEY, raw)
+      snapshot.current = raw
+      return true
+    } catch {
+      triggerStorageError('Storage is blocked or full. Allow storage or free space and retry.')
+      return false
+    }
+  }
   const [open, setOpen] = useState(false)
   const [label, setLabel] = useState('')
   const [amount, setAmount] = useState('')
@@ -80,6 +99,11 @@ export function OutcomeTracker({ vendorType }: Props) {
       amountInputRef.current?.focus()
       return
     }
+    if (/\.\d{3,}$/.test(checked.value)) {
+      setAmountError('Enter no more than two decimal places for paise.')
+      amountInputRef.current?.focus()
+      return
+    }
     if (toPaise(checked.value) <= 0n) {
       setAmountError('Enter a positive ₹ amount confirmed by the vendor.')
       amountInputRef.current?.focus()
@@ -88,20 +112,19 @@ export function OutcomeTracker({ vendorType }: Props) {
     const next: OutcomeEntry[] = [
       {
         id: `${Date.now()}`,
-        label: label.trim() || `${vendorType} bill adjustment`,
-        vendorType,
+        label: label.trim() || `${category} adjustment`,
+        vendorType:category,
         savedAmount: checked.value,
         dateLabel: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
       },
       ...entries,
     ]
-    if (!saveEntries(next)) {
-      triggerStorageError('Could not save to this browser. Your entered amount is valid, but site storage is blocked or full. Allow storage and retry.')
-      return
-    }
+    if (!saveEntries(next)) return
     setAmountError(null)
     setStorageError(null)
     setEntries(next)
+    setUndo(null)
+    setNotice('Adjustment saved')
     setLabel('')
     setAmount('')
     setOpen(false)
@@ -109,40 +132,51 @@ export function OutcomeTracker({ vendorType }: Props) {
 
   function removeEntry(id: string) {
     const next = entries.filter((e) => e.id !== id)
-    if (!saveEntries(next)) {
-      triggerStorageError('Could not update this browser. Allow site storage or free space, then retry.')
-      return
+    if (!saveEntries(next)) return
+    setStorageError(null)
+    setUndo(entries.find(entry=>entry.id===id) ?? null)
+    setNotice('Adjustment removed')
+    setEntries(next)
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const list=document.querySelector('.outcome-list')
+      const row=document.getElementById('adjustment-'+id)
+      if(row && list) {
+        const distance=row.offsetHeight+8
+        for(let peer=row.nextElementSibling;peer;peer=peer.nextElementSibling){
+          peer.animate([{transform:'translateY('+distance+'px)'},{transform:'translateY(0)'}],{duration:270,easing:'cubic-bezier(.22,1,.36,1)'})
+        }
+      }
     }
+  }
+  function restore(){
+    if(!undo) return
+    const next=[undo,...entries]
+    if (!saveEntries(next)) return
     setStorageError(null)
     setEntries(next)
+    setUndo(null)
+    setNotice('Adjustment restored')
   }
 
+  if (initial.damaged) return (
+    <section className="outcome-card">
+      <h1>Confirmed savings</h1>
+      <p role="alert">Saved adjustments could not be read. The original records are unchanged. Saving is paused to prevent data loss.</p>
+    </section>
+  )
+
   return (
-    <section className="card outcome-card" aria-label="Confirmed savings tracker">
-      <div className="card-header">
-        <div>
-          <h2 className="card-title">Did the vendor fix or remove a charge?</h2>
-          <span className="card-sub">
-            Track your 2027 Save More Money resolution — counts savings only when you confirm the vendor adjusted the bill (stored locally in your browser).
-          </span>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <span className="badge green" style={{ fontFamily: 'var(--mono)' }}>
-            Confirmed saved: ₹{formatPaise(totalSavedPaise)}
-          </span>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => {
-              setOpen((v) => !v)
-              setAmountError(null)
-              setStorageError(null)
-            }}
-          >
-            {open ? 'Cancel' : 'Yes — log adjustment'}
-          </button>
-        </div>
+    <section className="outcome-card" aria-label="Confirmed savings tracker">
+      <div className="page-title"><h1>Confirmed savings</h1>
+        <button className="btn btn-primary" aria-expanded={open} onClick={()=>{
+          setOpen(v=>!v);setAmountError(null);setStorageError(null);if(!undo)setNotice('')
+        }}>{open?'Cancel':'Log adjustment'}</button>
       </div>
+      <p className="context">Only log reductions the vendor confirmed. Records stay in this browser.</p>
+      <div className="saved-total">₹{formatPaise(totalSavedPaise)} <small>{entries.length===1?'1 adjustment':entries.length+' adjustments'}</small></div>
+      {notice && <div key={notice} className="notice" role="status"><Success/>{notice}
+        {undo && <button className="text-action" onClick={restore}>Undo</button>}
+        <button className="dismiss" aria-label="Dismiss confirmation" onClick={()=>{setNotice('');setUndo(null)}}>×</button></div>}
 
       {storageError && (
         <div
@@ -164,6 +198,7 @@ export function OutcomeTracker({ vendorType }: Props) {
 
       {open && (
         <form className="outcome-form" onSubmit={handleLogOutcome} noValidate>
+          <label className="outcome-field">Category<select value={category} className="lang-select" onChange={e=>setCategory(e.target.value as VendorType)}><option value="garage">Garage</option><option value="contractor">Contractor</option><option value="landlord">Deposit</option><option value="other">Other</option></select></label>
           <div className="outcome-field">
             <label htmlFor="outcome-desc">What was adjusted</label>
             <input
@@ -193,7 +228,7 @@ export function OutcomeTracker({ vendorType }: Props) {
             />
           </div>
           <button type="submit" className="btn btn-primary btn-sm" style={{ alignSelf: 'flex-end' }}>
-            Save Confirmed Outcome
+            Save adjustment
           </button>
           {amountError && (
             <div id="outcome-amt-err" role="alert" className="outcome-field-err">
@@ -206,7 +241,7 @@ export function OutcomeTracker({ vendorType }: Props) {
       {entries.length > 0 && (
         <div className="outcome-list">
           {entries.map((entry) => (
-            <div key={entry.id} className="outcome-row">
+            <div key={entry.id} id={"adjustment-"+entry.id} className="outcome-row">
               <div className="outcome-entry-meta">
                 <strong>{entry.label}</strong>
                 <span className="card-sub">{entry.vendorType}</span>

@@ -1,3 +1,5 @@
+import { EditableLineItemTable } from './EditableLineItemTable'
+import { money } from '../navigation'
 import { useEffect, useRef, useState } from 'react'
 import { compareQuotesApi, extractFileApi, fetchCompareSamples } from '../api'
 import type { CompareResult, CompareSample, Quote } from '../types'
@@ -5,6 +7,7 @@ import { validateAndNormalizeQuote } from '../utils/money'
 
 interface Props {
   isLiveMode: boolean
+  current?: Quote
 }
 
 function isPositiveDecimal(val: string | null | undefined): boolean {
@@ -14,7 +17,7 @@ function isPositiveDecimal(val: string | null | undefined): boolean {
   return /[1-9]/.test(cleaned)
 }
 
-export function CompareView({ isLiveMode }: Props) {
+export function CompareView({ isLiveMode, current }: Props) {
   const [samples, setSamples] = useState<CompareSample[]>([])
   const [estimate, setEstimate] = useState<Quote | null>(null)
   const [finalBill, setFinalBill] = useState<Quote | null>(null)
@@ -23,6 +26,9 @@ export function CompareView({ isLiveMode }: Props) {
   const [error, setError] = useState<string | null>(null)
   const [inputErrors, setInputErrors] = useState<Record<string, string>>({})
 
+  const [side,setSide]=useState<'estimate'|'final'>('estimate')
+  const [custom,setCustom]=useState(false)
+  const editor=useRef<HTMLDetailsElement>(null)
   const estFileRef = useRef<HTMLInputElement | null>(null)
   const finFileRef = useRef<HTMLInputElement | null>(null)
   const [checking, setChecking] = useState(false)
@@ -81,7 +87,7 @@ export function CompareView({ isLiveMode }: Props) {
       return
     }
 
-    if (!vEst.normalized.line_items.length || !vFin.normalized.line_items.length) {
+    if ([vEst.normalized,vFin.normalized].some(q=>!q.line_items.length || q.line_items.some(r=>!r.description.trim() || !r.readable || r.amount===null) || q.tax_lines.some(t=>t.amount===null))) {
       setError(null)
       return
     }
@@ -102,27 +108,16 @@ export function CompareView({ isLiveMode }: Props) {
     }
   }
 
-  function editFinalAmount(rowId: string, val: string) {
-    if (!estimate || !finalBill) return
-    const nextFinal: Quote = {
-      ...finalBill,
-      // Clear stale uneditable subtotal_stated when a line item changes so clearing total_stated computes from live rows
-      subtotal_stated: null,
-      line_items: finalBill.line_items.map((r) =>
-        r.id === rowId ? { ...r, amount: val || null } : r,
-      ),
+  function startPair(source?:Quote) {
+    const empty:Quote={
+      vendor_type:source?.vendor_type??'other',document_type:'estimate',
+      line_items:[{id:'r1',description:'',item_type:'other',quantity:null,rate:null,amount:null,unit:null,raw_text:null,readable:true}],
+      tax_lines:[],discount:null,subtotal_stated:null,total_stated:null,gstin_present:null,terms:{warranty:null,timeline:null,payment:null,old_parts:null},language:null
     }
-    void recompute(estimate, nextFinal)
-  }
-
-  function editTotal(which: 'estimate' | 'final', val: string) {
-    if (!estimate || !finalBill) return
-    const cleaned = val === '' ? null : val
-    if (which === 'estimate') {
-      void recompute({ ...estimate, subtotal_stated: cleaned === null ? null : estimate.subtotal_stated, total_stated: cleaned }, finalBill)
-    } else {
-      void recompute(estimate, { ...finalBill, subtotal_stated: cleaned === null ? null : finalBill.subtotal_stated, total_stated: cleaned })
-    }
+    setCustom(true)
+    setSide(source?'final':'estimate')
+    if(editor.current)editor.current.open=true
+    void recompute(source??empty,{...empty,document_type:'invoice'})
   }
 
   async function handleUploadDoc(which: 'estimate' | 'final', file: File) {
@@ -142,10 +137,12 @@ export function CompareView({ isLiveMode }: Props) {
       const { quote } = await extractFileApi(file)
       if (!quote.line_items.length) throw new Error('No items found. Try a clearer document.')
       // First upload starts a new pair. Never compare an upload to a demo document.
-      const blank: Quote = { ...quote, line_items: [], total_stated: null, subtotal_stated: null, tax_lines: [] }
-      const nextEst = which === 'estimate' ? quote : samples.length ? blank : estimate ?? blank
-      const nextFinal = which === 'final' ? quote : samples.length ? blank : finalBill ?? blank
-      setSamples([])
+      const blank: Quote = { ...quote, discount:null, line_items: [], total_stated: null, subtotal_stated: null, tax_lines: [] }
+      const nextEst = which === 'estimate' ? quote : !custom ? blank : estimate ?? blank
+      const nextFinal = which === 'final' ? quote : !custom ? blank : finalBill ?? blank
+      setCustom(true)
+      setSide(which)
+      if(editor.current)editor.current.open=true
       await recompute(nextEst, nextFinal)
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Could not extract uploaded file')
@@ -154,23 +151,45 @@ export function CompareView({ isLiveMode }: Props) {
     }
   }
 
+  const doc=side==='estimate'?estimate:finalBill
+  const prefix=side==='estimate'?'est.':'fin.'
+  const errors=Object.fromEntries(Object.entries(inputErrors).filter(([k])=>k.startsWith(prefix)).map(([k,v])=>[k.slice(prefix.length),v]))
   const hasLedgerConflict = result?.has_conflict ?? false
 
   return (
     <div>
-      {samples[0] && (
-        <div className="banner amber">
-          <div>
-            <strong>{samples[0].title}</strong> — Check which charges changed and confirm any new items.
-            {!isLiveMode && ' (Fixture Demo: edit amounts below; live file uploads need Live Sarvam mode.)'}
-          </div>
-          <span className="badge grey">Deterministic Server Diff (Zero LLM)</span>
+      <div className="page-title"><h1>Compare bills</h1>
+        {samples[0] && <button className="btn" disabled={!!busy} onClick={()=>{setCustom(false);setSide("estimate");void recompute(samples[0].estimate, samples[0].final_bill)}}>Reset sample</button>}
+      </div>
+      <p className="context">{custom?'Your figures. Confirm any extra work with the vendor.':'Synthetic garage example. Check new charges and price changes.'}</p>
+      <div className="tools">
+        <button className="btn btn-primary" disabled={loading || !!busy} onClick={()=>startPair()}>Enter both bills</button>
+        {current && <button className="btn" disabled={loading || !!busy} onClick={()=>startPair(current)}>Use current quote</button>}
+        {isLiveMode && <>
+          <input hidden type="file" ref={estFileRef} accept="image/png,image/jpeg,application/pdf" onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void handleUploadDoc('estimate',file)}}/>
+          <input hidden type="file" ref={finFileRef} accept="image/png,image/jpeg,application/pdf" onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void handleUploadDoc('final',file)}}/>
+          <button disabled={!!busy} className="btn" onClick={()=>estFileRef.current?.click()}>Upload estimate</button>
+          <button disabled={!!busy} className="btn" onClick={()=>finFileRef.current?.click()}>Upload final bill</button>
+        </>}
+      </div>
+      <details ref={editor} className="notes pair-editor">
+        <summary>Edit estimate and final bill</summary>
+        <div className="tools">
+          <button className="btn" aria-pressed={side==='estimate'} onClick={()=>setSide('estimate')}>Estimate</button>
+          <button className="btn" aria-pressed={side==='final'} onClick={()=>setSide('final')}>Final bill</button>
         </div>
-      )}
-
-      {!busy && estimate && finalBill && (!estimate.line_items.length || !finalBill.line_items.length) && (
-        <div className="banner amber">Upload the other document to compare this pair.</div>
-      )}
+        {doc && estimate && finalBill && <div inert={!!busy}>
+          <EditableLineItemTable key={side} quote={doc} rowFlags={[]} reauditing={checking} inputErrors={errors}
+            onQuoteChange={q=>void recompute(side==='estimate'?q:estimate,side==='final'?q:finalBill)}/>
+          <button className="text-action" onClick={()=>{setSide(side==='estimate'?'final':'estimate');editor.current?.scrollIntoView({block:'start'})}}>
+            {side==='estimate'?'Edit final bill':'Edit estimate'}
+          </button>
+        </div>}
+        <button className="text-action" onClick={()=>{if(editor.current){editor.current.open=false;editor.current.querySelector('summary')?.focus()}}}>
+          Back to comparison
+        </button>
+      </details>
+      {!result && !busy && !checking && !loading && !error && <p role="status">Complete both documents to see the difference. Enter descriptions, amounts and any tax amounts.</p>}
       {checking && !busy && <div role="status" className="banner amber">Checking bill totals…</div>}
       {(busy || loading) && <div role="status" className="banner amber">{busy || 'Loading the sample comparison…'}</div>}
       {error && <div className="banner red" role="alert">
@@ -196,194 +215,17 @@ export function CompareView({ isLiveMode }: Props) {
         </div>
       )}
 
-      {result && (
-        <div className="summary-bar">
-          <div className="kpi-card">
-            <div className="kpi-label">Estimate ({estimate?.total_stated ? 'Stated' : 'Computed'})</div>
-            <div className="kpi-value">₹{result.estimate_total}</div>
-            <div className="kpi-sub">Ledger total: ₹{result.estimate_computed}</div>
-          </div>
-          <div className="kpi-card">
-            <div className="kpi-label">Final Bill ({finalBill?.total_stated ? 'Stated' : 'Computed'})</div>
-            <div className="kpi-value">₹{result.final_total}</div>
-            <div className="kpi-sub">Ledger total: ₹{result.final_computed}</div>
-          </div>
-          <div className="kpi-card">
-            <div className="kpi-label">Net Bill Difference</div>
-            <div className={`kpi-value ${hasLedgerConflict ? 'amber' : isPositiveDecimal(result.total_delta) ? 'red' : 'green'}`}>
-              {result.total_delta === null ? 'On hold' : `${isPositiveDecimal(result.total_delta) ? '+' : ''}₹${result.total_delta}`}
-            </div>
-            <div className="kpi-sub">
-              {hasLedgerConflict
-                ? 'Check the amounts above'
-                : result.total_pct_change !== null
-                  ? `${result.total_pct_change > 0 ? '+' : ''}${result.total_pct_change}% vs estimate`
-                  : 'Verified totals'}
-            </div>
-          </div>
-          <div className="kpi-card">
-            <div className="kpi-label">Differences Found</div>
-            <div className={`kpi-value ${result.findings.length ? 'red' : 'green'}`}>
-              {result.findings.length}
-            </div>
-            <div className="kpi-sub">{result.summary}</div>
-          </div>
+      {result && <section aria-live="polite" className="pair-stats">
+        <div>Estimate<strong>{money(result.estimate_total)}</strong><small>Items with tax {money(result.estimate_computed)}</small></div>
+        <div>Final bill<strong>{money(result.final_total)}</strong><small>Items with tax {money(result.final_computed)}</small></div>
+        <div>Change<strong>{hasLedgerConflict||result.total_delta===null?'On hold':(isPositiveDecimal(result.total_delta)?'+':'')+money(result.total_delta)}</strong>
+          <small>{result.total_pct_change==null?'Check the figures':result.total_pct_change+'% vs estimate'}</small>
         </div>
-      )}
+      </section>}
 
-      {estimate && finalBill && (
-        <div className="compare-grid" inert={!!busy}>
-          <div className="card">
-            <div className="card-header">
-              <div>
-                <h2 className="card-title">Estimate</h2>
-                <span className="card-sub">Original stated total preserved</span>
-              </div>
-              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                <input
-                  ref={estFileRef}
-                  type="file"
-                  accept="image/png,image/jpeg,application/pdf"
-                  style={{ display: 'none' }}
-                  onChange={(e) => {
-                    const f = e.target.files?.[0]
-                    e.target.value = ''
-                    if (f) void handleUploadDoc('estimate', f)
-                  }}
-                />
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  disabled={!isLiveMode}
-                  title={isLiveMode ? 'Upload an estimate (PNG, JPEG, or PDF)' : 'Available in Live Sarvam mode'}
-                  onClick={() => estFileRef.current?.click()}
-                >
-                  Upload Estimate
-                </button>
-              </div>
-            </div>
-            <div className="table-wrap">
-              <table className="ledger-table">
-                <thead>
-                  <tr>
-                    <th>Description</th>
-                    <th style={{ textAlign: 'right' }}>Amount (₹)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {estimate.line_items.map((r) => (
-                    <tr key={r.id}>
-                      <td>{r.description}</td>
-                      <td style={{ textAlign: 'right', fontFamily: 'var(--mono)' }}>
-                        {r.amount ? `₹${r.amount}` : '—'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="table-totals">
-              {result && (
-                <span className="card-sub" style={{ marginRight: 'auto' }}>
-                  Ledger total: <strong>₹{result.estimate_computed}</strong>
-                </span>
-              )}
-              <div className="total-field">
-                <label htmlFor="est-total">Stated Total (₹)</label>
-                <input
-                  id="est-total"
-                  className={inputErrors['est.total_stated'] ? 'cell-invalid' : ''}
-                  title={inputErrors['est.total_stated'] ?? ''}
-                  value={estimate.total_stated ?? ''}
-                  placeholder="—"
-                  onChange={(e) => editTotal('estimate', e.target.value)}
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="card">
-            <div className="card-header">
-              <div>
-                <h2 className="card-title">Final Invoice (Editable)</h2>
-                <span className="card-sub">Edit amounts or stated total to test live server diff</span>
-              </div>
-              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                <input
-                  ref={finFileRef}
-                  type="file"
-                  accept="image/png,image/jpeg,application/pdf"
-                  style={{ display: 'none' }}
-                  onChange={(e) => {
-                    const f = e.target.files?.[0]
-                    e.target.value = ''
-                    if (f) void handleUploadDoc('final', f)
-                  }}
-                />
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  disabled={!isLiveMode}
-                  title={isLiveMode ? 'Upload a final bill (PNG, JPEG, or PDF)' : 'Available in Live Sarvam mode'}
-                  onClick={() => finFileRef.current?.click()}
-                >
-                  Upload Final Bill
-                </button>
-              </div>
-            </div>
-            <div className="table-wrap">
-              <table className="ledger-table">
-                <thead>
-                  <tr>
-                    <th>Description</th>
-                    <th style={{ textAlign: 'right' }}>Amount (₹)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {finalBill.line_items.map((r) => {
-                    const rowErr = inputErrors[`fin.${r.id}.amount`]
-                    return (
-                      <tr key={r.id}>
-                        <td>{r.description}</td>
-                        <td style={{ textAlign: 'right' }}>
-                          <input
-                            aria-label={`Final amount for ${r.description}`}
-                            className={`cell-input cell-num ${rowErr ? 'cell-invalid' : ''}`}
-                            title={rowErr ?? ''}
-                            value={r.amount ?? ''}
-                            onChange={(e) => editFinalAmount(r.id, e.target.value)}
-                          />
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-            <div className="table-totals">
-              {result && (
-                <span className="card-sub" style={{ marginRight: 'auto' }}>
-                  Ledger total: <strong>₹{result.final_computed}</strong>
-                </span>
-              )}
-              <div className="total-field">
-                <label htmlFor="fin-total">Stated Total (₹)</label>
-                <input
-                  id="fin-total"
-                  className={inputErrors['fin.total_stated'] ? 'cell-invalid' : ''}
-                  title={inputErrors['fin.total_stated'] ?? ''}
-                  value={finalBill.total_stated ?? ''}
-                  placeholder="—"
-                  onChange={(e) => editTotal('final', e.target.value)}
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       {result && (
-        <div className="card">
+        <div className="changes">
           <div className="card-header">
             <h2 className="card-title">Changes to review</h2>
           </div>
@@ -393,19 +235,19 @@ export function CompareView({ isLiveMode }: Props) {
             ) : (
               <div className="finding-list">
                 {result.findings.map((f, idx) => (
-                  <div key={idx} className={`finding-item ${f.severity}`}>
-                    <div className="finding-top">
+                  <details key={idx} className={`finding-item ${f.severity}`}>
+                    <summary className="finding-top">
                       <span className="finding-title">
-                        {f.code === 'UNAPPROVED_NEW_ITEM' ? 'CONFIRM AUTHORIZATION' : f.code.replace(/_/g, ' ')} — {f.description}
+                        {f.code === 'UNAPPROVED_NEW_ITEM' ? 'Check approval' : f.code==='PRICE_CREEP'?'Price change':f.code==='TOTAL_CREEP'?'Total change':f.code.replace(/_/g, ' ').toLowerCase()} — {f.description}
                       </span>
                       {f.delta && (
                         <span className={`badge ${f.severity}`} style={{ fontFamily: 'var(--mono)' }}>
-                          {isPositiveDecimal(f.delta) ? '+' : ''}₹{f.delta}
+                          {isPositiveDecimal(f.delta) ? '+' : ''}{money(f.delta)}
                         </span>
                       )}
-                    </div>
+                    </summary>
                     <p className="finding-msg">{f.message}</p>
-                  </div>
+                  </details>
                 ))}
               </div>
             )}

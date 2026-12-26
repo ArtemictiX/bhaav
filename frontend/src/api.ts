@@ -9,11 +9,32 @@ import type {
   RehearseMessage,
   RehearseTurnResponse,
   SampleMeta,
+  SpeechLangCode,
   TelemetryEvent,
   TranscribeResponse,
+  TranslateDraftResponse,
   VendorType,
   VerdictSpeakResponse,
 } from './types'
+
+const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '').trim().replace(/\/+$/, '')
+
+// A sleeping free instance may need a minute to serve the first read.
+const TIMEOUT_STARTUP_MS = 90_000
+const TIMEOUT_FAST_MS = 15_000
+const TIMEOUT_AUDIO_MS = 35_000
+// Document AI can poll for 180s. Allow time for upload, preflight and audit as well.
+const TIMEOUT_EXTRACT_MS = 240_000
+
+export function apiUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) return path
+  const normalized = path.startsWith('/') ? path : `/${path}`
+  return `${API_BASE}${normalized}`
+}
+
+export function resolveSampleImageUrl(imageUrl: string): string {
+  return apiUrl(imageUrl)
+}
 
 function formatErrorDetail(detail: unknown, fallback: string): string {
   if (typeof detail === 'string' && detail.trim()) return detail
@@ -45,26 +66,67 @@ function formatErrorDetail(detail: unknown, fallback: string): string {
   return fallback
 }
 
-async function checkJson<T>(res: Response): Promise<T> {
-  if (!res.ok) {
-    let detail = `HTTP ${res.status}`
-    try {
-      const body = (await res.json()) as { detail?: unknown }
-      if (body.detail !== undefined) detail = formatErrorDetail(body.detail, detail)
-    } catch {
-      // ignore non-json error body
+async function requestJson<T>(
+  path: string,
+  init: RequestInit = {},
+  timeoutMs: number = TIMEOUT_FAST_MS,
+): Promise<T> {
+  const controller = new AbortController()
+  const externalSignal = init.signal
+  let timedOut = false
+
+  const onExternalAbort = () => controller.abort()
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort()
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true })
     }
-    throw new Error(detail)
   }
-  return res.json() as Promise<T>
+
+  const timer = window.setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, timeoutMs)
+
+  let res: Response
+  let body: unknown
+  try {
+    res = await fetch(apiUrl(path), { ...init, signal: controller.signal })
+    // Keep cancellation and the deadline active while reading the response stream.
+    try {
+      body = await res.json()
+    } catch (err) {
+      if (controller.signal.aborted || !(err instanceof SyntaxError)) throw err
+    }
+  } catch (err: unknown) {
+    if (timedOut) {
+      throw new Error(
+        `Request timed out after ${Math.round(timeoutMs / 1000)}s. Check your connection before trying again.`,
+      )
+    }
+    if (externalSignal?.aborted) {
+      throw err
+    }
+    throw new Error('Could not reach the BHAAV API server. Check your connection and retry.')
+  } finally {
+    window.clearTimeout(timer)
+    externalSignal?.removeEventListener('abort', onExternalAbort)
+  }
+  if (!res.ok) {
+    const detail = (body as { detail?: unknown } | null)?.detail
+    throw new Error(formatErrorDetail(detail, `HTTP ${res.status}`))
+  }
+  if (body == null) throw new Error('The server returned an unexpected response. Check the API address.')
+  return body as T
 }
 
 export async function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
-  return checkJson(await fetch('/api/health', { signal }))
+  return requestJson('/api/health', { signal }, TIMEOUT_STARTUP_MS)
 }
 
 export async function fetchSamples(signal?: AbortSignal): Promise<SampleMeta[]> {
-  return checkJson(await fetch('/api/samples', { signal }))
+  return requestJson('/api/samples', { signal }, TIMEOUT_STARTUP_MS)
 }
 
 export async function analyzeSample(
@@ -75,7 +137,7 @@ export async function analyzeSample(
   const form = new FormData()
   form.append('sample_id', sampleId)
   form.append('lang', lang)
-  return checkJson(await fetch('/api/analyze', { method: 'POST', body: form, signal }))
+  return requestJson('/api/analyze', { method: 'POST', body: form, signal }, TIMEOUT_EXTRACT_MS)
 }
 
 export async function analyzeFile(
@@ -88,7 +150,7 @@ export async function analyzeFile(
   form.append('file', file)
   form.append('lang', lang)
   form.append('force', force ? 'true' : 'false')
-  return checkJson(await fetch('/api/analyze', { method: 'POST', body: form, signal }))
+  return requestJson('/api/analyze', { method: 'POST', body: form, signal }, TIMEOUT_EXTRACT_MS)
 }
 
 export async function extractFileApi(
@@ -97,7 +159,7 @@ export async function extractFileApi(
 ): Promise<{ quote: Quote; telemetry: TelemetryEvent[] }> {
   const form = new FormData()
   form.append('file', file)
-  return checkJson(await fetch('/api/extract', { method: 'POST', body: form, signal }))
+  return requestJson('/api/extract', { method: 'POST', body: form, signal }, TIMEOUT_EXTRACT_MS)
 }
 
 export async function reauditQuote(
@@ -108,18 +170,20 @@ export async function reauditQuote(
 ): Promise<AuditResult> {
   const qs = new URLSearchParams({ lang })
   if (sampleId) qs.set('sample_id', sampleId)
-  return checkJson(
-    await fetch(`/api/audit?${qs.toString()}`, {
+  return requestJson(
+    `/api/audit?${qs.toString()}`,
+    {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(quote),
       signal,
-    }),
+    },
+    TIMEOUT_AUDIO_MS,
   )
 }
 
 export async function fetchCompareSamples(signal?: AbortSignal): Promise<CompareSample[]> {
-  return checkJson(await fetch('/api/compare-samples', { signal }))
+  return requestJson('/api/compare-samples', { signal }, TIMEOUT_STARTUP_MS)
 }
 
 export async function compareQuotesApi(
@@ -127,13 +191,15 @@ export async function compareQuotesApi(
   finalBill: Quote,
   signal?: AbortSignal,
 ): Promise<CompareResult> {
-  return checkJson(
-    await fetch('/api/compare', {
+  return requestJson(
+    '/api/compare',
+    {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ estimate, final_bill: finalBill }),
       signal,
-    }),
+    },
+    TIMEOUT_FAST_MS,
   )
 }
 
@@ -148,13 +214,15 @@ export async function startRehearsalApi(
   },
   signal?: AbortSignal,
 ): Promise<RehearseTurnResponse> {
-  return checkJson(
-    await fetch('/api/rehearse/start', {
+  return requestJson(
+    '/api/rehearse/start',
+    {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...params, generate_audio: true }),
       signal,
-    }),
+    },
+    TIMEOUT_AUDIO_MS,
   )
 }
 
@@ -171,33 +239,54 @@ export async function sendRehearsalTurnApi(
   },
   signal?: AbortSignal,
 ): Promise<RehearseTurnResponse> {
-  return checkJson(
-    await fetch('/api/rehearse/turn', {
+  return requestJson(
+    '/api/rehearse/turn',
+    {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...params, generate_audio: true }),
       signal,
-    }),
+    },
+    TIMEOUT_AUDIO_MS,
   )
 }
 
 export async function transcribeAudioApi(blob: Blob, signal?: AbortSignal): Promise<TranscribeResponse> {
   const form = new FormData()
   form.append('file', blob, 'rehearsal.webm')
-  return checkJson(await fetch('/api/rehearse/transcribe', { method: 'POST', body: form, signal }))
+  return requestJson('/api/rehearse/transcribe', { method: 'POST', body: form, signal }, TIMEOUT_AUDIO_MS)
 }
 
 export async function speakVerdictApi(
   quote: Quote,
-  lang: LangCode,
+  lang: SpeechLangCode,
   signal?: AbortSignal,
 ): Promise<VerdictSpeakResponse> {
-  return checkJson(
-    await fetch('/api/verdict/speak', {
+  return requestJson(
+    '/api/verdict/speak',
+    {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ quote, lang }),
       signal,
-    }),
+    },
+    TIMEOUT_AUDIO_MS,
+  )
+}
+
+export async function translateDraftApi(
+  text: string,
+  targetLang: SpeechLangCode,
+  signal?: AbortSignal,
+): Promise<TranslateDraftResponse> {
+  return requestJson(
+    '/api/translate-draft',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, target_lang: targetLang }),
+      signal,
+    },
+    TIMEOUT_AUDIO_MS,
   )
 }
