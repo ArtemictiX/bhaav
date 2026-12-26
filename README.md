@@ -1,13 +1,38 @@
 # BHAAV (भाव) — Structural Quote & Estimate Auditor
 
 > **Track:** Resolution 03 — Save More Money (Sarvam AI Year-End Hackathon, Dec 25–30, 2026)  
-> **Summary:** Audit Indian garage job cards, contractor *kaccha* estimates, and move-out deposit deductions in seconds — deterministic Python `Decimal` math, India GST/consumer checks, zoomed line-proof crops, 10 Indian languages, and spoken pushback rehearsal.
+> BHAAV checks Indian estimates, settlements and bills in rupees. Trace a discrepancy to its source row, correct the figures, prepare a reply and compare the revised bill.
 
 ## What BHAAV Solves
 
 [Try the synthetic garage estimate](https://bhaav-staging.vercel.app/?sample=garage#review). The four charges add up to ₹15,600. The printed subtotal is ₹16,000. Open **Items** to check the original lines, then **Reply** to ask the garage about the ₹400 discrepancy. Only record savings if the vendor confirms a reduction.
 
-The hosted demo uses synthetic samples and manual entry. Live document extraction, translation and speech require a separately configured backend.
+The hosted demo runs in **fixture mode** (`BHAAV_MODE=fixture`, ₹0 provider spend) using synthetic samples and manual entry. Live document extraction, translation, speech, and local voice-agent rehearsal require a separately configured backend.
+
+> **Hosted vs Local Release Status:** Public staging (`https://bhaav-staging.vercel.app`) currently serves the initial 3 synthetic samples in fixture mode while awaiting backend-first rollout. Locally (ready for release), BHAAV includes all **6 synthetic samples**, **13 specialized bill sectors + universal general fallback**, **Call Practice**, the **BHAAV Sahaayak** question library & loopback-only Voice Agent adapter, and **10-language live-verified verdict audio**.
+
+### Universal Bill Coverage (6 Synthetic Samples + 13 Sectors + General Fallback)
+
+Open **Try a sample** to inspect six synthetic INR ledgers across everyday and high-stakes Indian bills (`garage`, `landlord`, `contractor`, `hospital`, `import`, `export`). For manual entry, select **Bill type** (`Auto` or any of **13 sectors** — garage, landlord, contractor, hospital, import, export, electrician, electronics, home service, pharmacy, lab, caterer, retail — plus a **general** fallback for any other Indian INR bill). In **Compare bills**, try **Try the electrician example** to see how an unchanged `₹2,000` total can still hide a `₹300` materials drop offset by a new `₹300` visit fee on line 3.
+
+| Sample Bill | What to verify |
+| --- | --- |
+| Garage | Four charges sum to `₹15,600` against a printed `₹16,000` subtotal (`₹400` discrepancy) + GST without visible GSTIN. |
+| Deposit Settlement | Move-out painting & cleaning deductions + duplicate geyser servicing rows + GST check. |
+| Contractor Painting | *Kaccha* painting estimate with row arithmetic mismatch + explicit unreadable row handling. |
+| Hospital | `₹1,06,500` in charges less a `₹25,000` advance leaves `₹81,500` due. Check which room and supply charges fall outside the package. |
+| Import | Five storage days at `₹4,500` give `₹22,500`. The bill lists `₹18,000`. Ask about free days and request a separate duty receipt. |
+| Export | The rows add to `₹2,15,000` against a printed `₹2,18,000` subtotal. The letter of credit fee counts as a charge, not a discount. |
+
+These checks use deterministic rules on the entered ledger. A question about scope does not establish overbilling. Enter only INR amounts and use a printed taxable amount to verify a tax calculation. BHAAV cannot assess clinical necessity, insurance coverage, foreign exchange or customs liability. Remove medical information, names, policy numbers, shipment identifiers and QR codes before sharing a document. Live OCR accuracy on real photographed bills (`A–I`) is tracked separately in [backend/BENCHMARK.md](backend/BENCHMARK.md).
+
+### Try a call rehearsal
+
+Open the garage sample and choose **Play demo call** on Review. The assistant checks a ₹400 gap between the printed subtotal and the item sum. Choose **Play the vendor** to state the corrected subtotal, hear or read it back, then confirm it. Try the import example for a higher calculated charge, or the hospital example to request package exclusions in writing.
+
+This English and Hindi simulation uses the [ledger checks](backend/app/sarvam/voice_agent.py) and a local browser voice when available, with timed text as a fallback. It places no call. The WhatsApp draft asks for written verification. A practice note lasts until reload and never changes confirmed savings. In live mode, explicitly recording a vendor reply sends audio to Saaras for transcription. Review the text before submitting.
+
+In the separate **Practice** conversation, live Prism can flag escalation risk, whether a quoted amount matches the selected line and whether the previous simulated vendor reply promised written evidence. These signals are advisory. Only the ledger determines the amounts used in the demo call.
 
 **Core trust contract:**
 - **Code does 100% of the arithmetic** (Python `Decimal`, never an LLM). Every discrepancy is labeled as an arithmetic mismatch — never inflated into "predicted savings".
@@ -28,26 +53,28 @@ flowchart LR
     M --> V["Spoken Verdict & Rehearsal\nSaaras v4 STT + Prism Meters + Bulbul v4 Flash"]
 ```
 
-## Sarvam AI Products Used (6 Official Products)
+## Sarvam AI Products Used (7 Live-Verified + Read-Only Cowork MCP Connector)
 
 | Official Product | Model(s) | Load-Bearing Role | Source |
 | :--- | :--- | :--- | :--- |
-| **Document AI** | `sarvam-vision-v1` (`Extract`, `basic`/`advanced`) | Structured extraction of line items, taxes, totals, terms & per-row `bbox_norm` coordinates | [extract.py](backend/app/sarvam/extract.py) |
+| **Document AI** | `sarvam-vision-v1` (`Extract`, `basic`/`advanced`) | Structured extraction of line items, taxes, totals, terms, currency & per-row `bbox_norm` coordinates | [extract.py](backend/app/sarvam/extract.py) |
 | **Sarvam Prism** *(incl. visual `clef`)* | `clef`, `sarvam-prism` (`POST /v2/systemone`) | Synchronous photo legibility gate, batched structural/omission audit, abstention gate & rehearsal turn steering | [preflight.py](backend/app/sarvam/preflight.py), [decisions.py](backend/app/sarvam/decisions.py), [rehearse.py](backend/app/sarvam/rehearse.py) |
 | **Sarvam 105B** | `sarvam-105b`, `sarvam-105b-conversations` | Polite diagnostic questions (`reasoning_effort="none"`, deterministic rupee-grounding check), Prism fallback & vendor roleplay | [questions.py](backend/app/sarvam/questions.py), [decisions.py](backend/app/sarvam/decisions.py), [rehearse.py](backend/app/sarvam/rehearse.py) |
 | **Mayura / Sarvam Translate** | `mayura:v1` (`formal`, `fully-native`) | Translates verified verdicts and WhatsApp drafts across 10 Indian languages with multiset rupee preservation | [translate.py](backend/app/sarvam/translate.py) |
 | **Bulbul** | `bulbul:v4-flash` (`bulbul:v3` fallback) | Expressive Indian spoken verdicts & vendor rehearsal voice with native-script validation | [rehearse.py](backend/app/sarvam/rehearse.py) |
 | **Saaras** | `saaras:v4` (`codemix`, keyterm prompting) | Push-to-talk rehearsal transcription (≤ 2 MiB / ≤ 30s) with user transcript confirmation before send | [rehearse.py](backend/app/sarvam/rehearse.py) |
+| **Sarvam Voice Agents** *(local pilot)* | `sarvam-conv-ai-sdk` (`BHAAV Sahaayak`, committed v1) | Loopback-only, SQLite-bounded bilingual (`EN`/`HI`/`Hinglish`) billing practice voice agent with closed reply-gating and interruption recovery; fixture question library works offline with no key (disabled on public hosting) | [samvaad.py](backend/app/sarvam/samvaad.py), [VOICE_AGENT.md](VOICE_AGENT.md) |
+| **Cowork MCP Connector** *(read-only)* | Streamable HTTP JSON-RPC 2.0 (`POST /api/mcp`) | Zero-auth, stateless, read-only MCP tools (`bhaav_audit_quote`, `bhaav_compare_bills`, `bhaav_billing_phrases`) with explicit `readOnlyHint: true` safety annotations — 100% deterministic, zero paid API spend | [mcp_server.py](backend/app/mcp_server.py) |
 
 ## 10 Indian Languages (+ English) Supported
 
 BHAAV supports **10 Indian languages** (`hi-IN`, `bn-IN`, `ta-IN`, `te-IN`, `mr-IN`, `gu-IN`, `kn-IN`, `ml-IN`, `pa-IN`, `od-IN`) plus `en-IN` across Spoken Verdicts (`Bulbul v4 Flash` with SDK-verified speakers per language), WhatsApp Draft translation (`Mayura v1`), and 10-script Indic numeral normalization (`०-९`, `০-৯`, `૦-૯`, `੦-੯`, `୦-୯`, `௦-௯`, `౦-౯`, `೦-೯`, `൦-൯`).
 
-> **Verification honesty note:** Live end-to-end audio synthesis has been verified on **Hindi (`hi-IN`)** and **Odia (`od-IN`)** so far; the remaining 8 Indic voices are wired with SDK-verified speakers and offline-tested, pending a dedicated live retest after our SOV rupee-multiset fix.
+> **Verification honesty note:** All **10 Indian languages** have passed live end-to-end synthetic garage verdict synthesis (`Mayura v1` + `Bulbul v4 Flash`) with exact rupee figures (`₹18,880` and `₹400`) intact and Chrome-decoded non-silent MP3s (`hi-IN` & `od-IN` in run 1; `bn-IN`, `ta-IN`, `mr-IN`, `kn-IN`, `te-IN`, `gu-IN`, `ml-IN`, `pa-IN` in run 2). Independent offline audio review confirmed semantic roles across all 8 newly tested tracks and drove follow-up Indian comma-grouping and wording refinements (`"Request"` vs `"Ask for"`). Native-speaker pronunciation certification across all 10 regional voices and multi-language live Voice Agent testing remain outside the current pilot scope.
 
 ## Live Smoke Verification (Synthetic Fixtures)
 
-All 6 Sarvam products have been exercised live against synthetic fixtures (real redacted bill benchmark `A–I` is initialized under [backend/BENCHMARK.md](backend/BENCHMARK.md) and awaiting reviewed inputs):
+All 7 Sarvam products have been exercised live locally against synthetic fixtures (real redacted bill benchmark `A–I` is initialized under [backend/BENCHMARK.md](backend/BENCHMARK.md) and awaiting reviewed inputs):
 
 | Layer | Model | Observed Live Result | Latency |
 | :--- | :--- | :--- | ---: |
@@ -56,16 +83,18 @@ All 6 Sarvam products have been exercised live against synthetic fixtures (real 
 | Structural Audit | `sarvam-prism` | Calibrated choice probabilities (`324` input tokens, `0` output tokens) | `247 ms` |
 | Diagnostic Questions | `sarvam-105b` (`reasoning_effort="none"`) | Valid JSON, `0` wasted reasoning tokens (`96` total tokens) | `428 ms` |
 | Speech-to-Text | `saaras:v4` (`codemix`) | `hi-IN` (`prob=1.0`), Hinglish keyterms transcribed accurately | `295 ms` |
-| Text-to-Speech | `bulbul:v4-flash` | `hi-IN` (`71 KB` MP3) & `od-IN` (`62 KB` MP3, `ashis_or_customer`), zero `v3` fallback | `558–940 ms` |
-| Translation | `mayura:v1` (`formal`, `fully-native`) | Exact rupee preservation (`₹18,880`, `₹400`) & native Odia script verified live | `661–1,411 ms` |
+| Text-to-Speech | `bulbul:v4-flash` | All **10 Indian languages** verified live (`hi`, `od`, `bn`, `ta`, `mr`, `kn`, `te`, `gu`, `ml`, `pa`), non-silent MP3s decoded in Chrome, zero `v3` fallback | `558–1,550 ms` |
+| Translation | `mayura:v1` (`formal`, `fully-native`) | Exact rupee preservation (`₹18,880`, `₹400`) verified live across all 9 non-Hindi Indic languages | `661–1,550 ms` |
 | Stage 2 Rehearsal | `Prism` + `105B` + `Bulbul v4` | Live EN & HI 2-turn loops (`live_meters=True`, `v4_audio=True`, `v3_fallback=False`) | Live OK |
+| Voice Agents *(local)* | `BHAAV Sahaayak` (`sarvam-conv-ai-sdk`) | Local Chrome synthetic-mic pilot verified `EN`, `HI`, `Hinglish` at `16 kHz`, incl. Hindi 2-turn interruption recovery (`~2.5–3.6 s` transcript-to-audio) | `~2.5–3.6 s` |
 
 ### What We Caught & Fixed During Live Testing
 - **`doc_ai.extract` `400 MODEL_INVALID`:** Passing `model="sarvam-vision"` fails; omitting `model` uses the valid default `sarvam-vision-v1`.
 - **Table-wide `region_norm` vs row `bbox_norm`:** Live Extract returns coarse table-wide `region_norm` on `rate`/`amount` alongside tight row `bbox_norm` on `description`/`quantity`. Prioritizing `bbox_norm` keeps row proof crops locked onto each line.
 - **Live `sarvam-prism` entropy `confidence` vs `probabilities[top]`:** Preferring calibrated class probabilities prevents vague rows from degrading to `"Uncertain 11%"`.
-- **`mayura:v1` `modern-colloquial` vs `formal` + SOV order:** `modern-colloquial` left finance words (`bill`, `error`) in Latin script; switching to `formal` + `fully-native` with multiset (`Counter`) rupee matching and all 10 native rupee words handles SOV clause reordering cleanly.
+- **`mayura:v1` numeric drift, unit drops & phrasing:** Live runs caught Marathi drifting `400 → 401`, Kannada dropping the currency marker, Malayalam translating `"breakup"` as an interval, Punjabi reading ungrouped `18880` digit-by-digit, and `"Ask for..."` translating literally in Gujarati/Marathi/Punjabi. All were blocked by our strict rupee guard and fixed via Indian comma grouping, explicit `"stated total"` / `"Request"` wording, spoken unit expansion, and dotted Indic currency abbreviations.
 - **`saaras:v4` live mishearing (`"Misc"` → `"misdoori"`):** Added editable multiline transcript confirmation in `RehearsalPanel` before sending turns.
+- **Sarvam Voice Agents (`CALL` stream startup padding & interruptions):** Live pilot observed silent `8 kHz` startup padding before `16 kHz` PCM and untranscribed greeting audio; `ReplyGate` drops only silent 8 kHz padding, suppresses untranscribed opening audio with trusted visual disclosure, and drains interrupted turns cleanly.
 
 ## Quick Start (Windows PowerShell — `uv` & `npm.cmd`)
 
@@ -79,7 +108,7 @@ uv run python -m scripts.privacy_preflight
 uv run python -m scripts.benchmark demo
 uv run uvicorn app.main:app --port 8000
 ```
-Runs out-of-the-box in **`BHAAV_MODE=fixture`** (`₹0` spend) with 3 synthetic samples (Garage Job Card, Move-Out Deposit Settlement, Home Painting *Kaccha* Estimate) plus Estimate-vs-Final Bill comparison.
+Runs in **`BHAAV_MODE=fixture`** (₹0 provider spend) with six synthetic samples covering garage work, deposit settlement, painting, hospital billing, imports and exports. The comparison tool includes a garage example and supports manual pairs.
 
 ### 2. Per-Product Live Smoke Test (requires `SARVAM_API_KEY` + `BHAAV_MODE=live` in `backend/.env`)
 ```powershell
