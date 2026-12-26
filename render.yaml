@@ -1,0 +1,38 @@
+services:
+  - type: web
+    name: bhaav-api
+    runtime: python
+    plan: free
+    autoDeployTrigger: "off"
+    numInstances: 1
+    rootDir: backend
+    buildCommand: uv sync --locked --no-dev
+    startCommand: .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --no-proxy-headers
+    healthCheckPath: /api/ready
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.16"
+      - key: UV_VERSION
+        value: "0.14.0"
+      - key: BHAAV_MODE
+        value: fixture
+      - key: REQUIRE_HTTPS_ORIGINS
+        value: "true"
+      - key: CORS_ORIGINS
+        sync: false
+      - key: MAX_DAILY_LIVE_REQUESTS
+        value: "120"
+      - key: MAX_DAILY_PROVIDER_CALLS
+        value: "0"
+      - key: MAX_DAILY_EXTRACT_REQUESTS
+        value: "40"
+      - key: MAX_DAILY_LLM_REQUESTS
+        value: "80"
+      - key: MAX_DAILY_TTS_REQUESTS
+        value: "60"
+      - key: MAX_DAILY_STT_REQUESTS
+        value: "40"
+      - key: MAX_DAILY_TRANSLATE_REQUESTS
+        value: "80"
+      - key: MAX_UPLOADS_PER_IP_PER_DAY
+        value: "5"

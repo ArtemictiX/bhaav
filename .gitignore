@@ -1,7 +1,9 @@
-# Local agent instructions (keep out of public repo)
+# Local agent instructions & tooling (keep out of public repo)
 AGENTS.md
 /HANDOFF.md
 /ASTRA_HANDOVER.md
+graphify-out/
+.agents/
 
 # Secrets
 .env

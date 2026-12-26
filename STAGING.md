@@ -1,0 +1,35 @@
+# BHAAV staging
+
+Start with the three synthetic samples. Deployment and paid verification are separate decisions. Keep the API key absent throughout fixture staging.
+
+## Before connecting hosts
+
+1. From `backend/`, run `uv lock --check`, `uv run pytest -v`, `uv run python -m scripts.privacy_preflight` and `uv run python -m scripts.benchmark demo` in fixture mode. The demo checks saved ledgers. It does not measure OCR accuracy.
+2. From `frontend/`, use Node 24 or newer and run `npm ci`, `node scripts/test-staging.mjs`, `npm run lint` and `npm run build`. On Windows use `npm.cmd`.
+3. Confirm the deployment source includes both lockfiles, the sample assets, `frontend/scripts/check-deploy.mjs` and both hosting manifests. Exclude local env files, raw fixtures, caches and private documents. Check existing host settings and automatic deployments before linking or updating any project.
+
+## Fixture staging after approval
+
+1. Reserve a stable Vercel staging hostname for the frontend. Use a separate staging project or a stable preview alias. Keep production traffic unchanged.
+   - *First-time split-origin tip:* Because Render validates `CORS_ORIGINS` on boot (`REQUIRE_HTTPS_ORIGINS=true`) and Vercel validates `VITE_API_BASE_URL` at build time, deploy Render first using your expected Vercel HTTPS hostname (e.g. `https://bhaav-staging.vercel.app`) to get the real Render URL, then deploy Vercel with `VITE_API_BASE_URL` set to that Render URL, and if Vercel’s assigned URL differs, update `CORS_ORIGINS` on Render and trigger one manual redeploy.
+2. On Render use the repository-root [blueprint](render.yaml), service root `backend`, one instance, one worker and manual deploys. Supply `CORS_ORIGINS` as the exact HTTPS frontend origin, for example `https://example.vercel.app`. Separate additional approved origins with commas. Avoid wildcard previews. For an existing service check this setting manually because [Render skips sync:false on updates](https://render.com/docs/blueprint-spec).
+3. Confirm `BHAAV_MODE=fixture`, `MAX_DAILY_PROVIDER_CALLS=0`, `REQUIRE_HTTPS_ORIGINS=true` and no `SARVAM_API_KEY`. Require HTTP 200 from `/api/ready`, then verify `/api/health` reports fixture mode and `key_configured=false`. Neither probe contacts Sarvam.
+4. In Vercel select root `frontend` and apply [vercel.json](frontend/vercel.json). Set the staging environment's public `VITE_API_BASE_URL` to the actual Render HTTPS origin without `/api`. Build again after each change. No secrets belong in a Vite bundle. The browser sends API requests directly to Render.
+5. Test the deployed URL on mobile and desktop, including a cold load. Confirm JSON POST preflight allows the staging origin, sample images load, and `/?sample=garage#review` shows a ₹400 discrepancy. Check the source row, edit and re-audit, then confirm the verdict script. Fixture mode has no live voice. Verify that the browser contacts only the intended hosts.
+
+## Limits and live gate
+
+| Operation | Browser timeout | Server allowance for starting provider calls |
+| --- | ---: | ---: |
+| Startup reads | 90 s | No provider |
+| Analysis and extraction | 240 s | 220 s |
+| Re-audit, rehearsal, translation and speech | 35 s | 28 s |
+| Comparison | 15 s | No provider |
+
+[Render free services can take about a minute to wake](https://render.com/docs/free). Warm the service with a readiness check before a demo. Each SDK call uses up to 20 seconds of I/O timeout, shortened by the remaining allowance. There are no automatic SDK retries. A timeout cannot cancel a job already submitted. Check usage before repeating an upload.
+
+The live route limit counts accepted requests. Operation limits reserve each relevant category together. The provider limit counts individual HTTP-triggered submissions, including explicit retries and fallbacks, excluding status and result reads. Standalone scripts have separate budgets. These in-memory counters reset on process restart or server date change and are independent across instances. Request counts cannot guarantee a rupee limit.
+
+Keep public paid traffic disabled until a separate live budget is approved and a durable spending control is verified. Confirm proxy addresses before setting `TRUSTED_PROXY_IPS`. With no trusted proxies, clients behind a shared proxy can share a quota. CORS is a browser policy and provides no spending guarantee. Use only reviewed, redacted documents for the [benchmark](backend/BENCHMARK.md).
+
+If checks fail, stop promotion. Restore the last verified fixture deployment, remove the provider key, set the provider limit to zero and recheck both probes. Verify the active version directly if a failed rollout leaves an older service running.
