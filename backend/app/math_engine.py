@@ -71,6 +71,71 @@ def _format_row_numbers(nums: list[int]) -> str:
     return ", ".join(str(n) for n in nums[:-1]) + f", and {nums[-1]}"
 
 
+def _gross_row_evidence(quote: Quote) -> bool:
+    """Prove a possible net-price/gross-amount layout using each printed GST slab."""
+    if not quote.tax_lines or not quote.subtotal_stated or not quote.total_stated or quote.discount:
+        return False
+    slabs: dict[Decimal, TaxLine] = {}
+    for tax in quote.tax_lines:
+        rate = tax.rate_percent
+        if (rate is None or rate in slabs or tax.amount is None or is_ambiguous_negative_tax(tax)
+                or not re.search(r"\bI?GST\b", tax.label, re.I)):
+            return False
+        slabs[rate] = tax
+    bases: dict[Decimal, Decimal] = defaultdict(Decimal)
+    increments: dict[Decimal, Decimal] = defaultdict(Decimal)
+    net_sum = gross_sum = Decimal(0)
+    for row in quote.line_items:
+        if (not row.readable or row.item_type in {"tax", "discount"} or row.quantity is None
+                or row.rate is None or row.amount is None or is_ambiguous_negative_item(row)):
+            return False
+        net = _q(row.quantity * row.rate)
+        gross = _q(row.amount)
+        net_sum += net
+        gross_sum += gross
+        if gross == net:
+            continue
+        matches = [r for r in slabs if r > 0 and _q(net * r / 100) == gross - net]
+        if len(matches) != 1:
+            return False
+        bases[matches[0]] += net
+        increments[matches[0]] += gross - net
+    return (gross_sum > net_sum and net_sum == quote.subtotal_stated
+            and not _mismatch(gross_sum, quote.total_stated)
+            and all(increments[r] == tax.amount and
+                    (not r or tax.taxable_base is None or tax.taxable_base == bases[r])
+                    for r, tax in slabs.items()))
+
+
+def _inclusive_unit_prices(quote: Quote) -> bool:
+    """An exact gross extension on every row can coexist with a separate net subtotal."""
+    subtotal, total = quote.subtotal_stated, quote.total_stated
+    if not subtotal or not total or not 0 < subtotal < total or quote.discount:
+        return False
+    tax_sum = Decimal(0)
+    for tax in quote.tax_lines:
+        if is_ambiguous_negative_tax(tax) or not re.search(r"\b[ICS]?GST\b", tax.label, re.I):
+            return False
+        if tax.amount is None:
+            # A blank CGST/SGST column is common on IGST invoices.
+            if tax.rate_percent or tax.taxable_base not in (None, subtotal):
+                return False
+            continue
+        if tax.taxable_base is not None and tax.taxable_base > subtotal:
+            return False
+        tax_sum += tax.amount
+    if subtotal + tax_sum != total:
+        return False
+    gross = Decimal(0)
+    for row in quote.line_items:
+        if (not row.readable or row.item_type in {"tax", "discount"}
+                or not row.quantity or row.rate is None or row.amount is None
+                or is_ambiguous_negative_item(row) or _q(row.quantity * row.rate) != row.amount):
+            return False
+        gross += row.amount
+    return gross == total
+
+
 def audit_math(quote: Quote) -> tuple[list[MathFinding], MathStatus]:
     """Deterministic arithmetic audit of a Quote. Zero LLM involvement."""
     findings: list[MathFinding] = []
@@ -193,8 +258,15 @@ def audit_math(quote: Quote) -> tuple[list[MathFinding], MathStatus]:
             ))
 
     # 1. Per-row qty * rate == amount
+    gross_rows = _gross_row_evidence(quote) or _inclusive_unit_prices(quote)
+    if gross_rows:
+        findings.append(MathFinding(
+            code="GROSS_ROWS_INCONCLUSIVE", severity="amber",
+            message="The row amounts match the total including tax. The printed subtotal plus GST "
+                    "also matches. Confirm whether the row amounts include GST.",
+        ))
     for idx, item in enumerate(quote.line_items, start=1):
-        if not item.readable or item.id in ambiguous_neg_ids:
+        if gross_rows or not item.readable or item.id in ambiguous_neg_ids:
             continue
         if item.quantity is not None and item.rate is not None and item.amount is not None:
             expected = _q(item.quantity * item.rate)
@@ -260,7 +332,7 @@ def audit_math(quote: Quote) -> tuple[list[MathFinding], MathStatus]:
     computed_subtotal = _q(sum(item_amounts, Decimal("0.00")))
     discount_in_subtotal = False
 
-    if quote.subtotal_stated is not None and not negative_stated_subtotal:
+    if quote.subtotal_stated is not None and not negative_stated_subtotal and not gross_rows:
         stated_sub = _q(quote.subtotal_stated)
         if has_unreadable:
             row_ref = (
@@ -472,7 +544,7 @@ def audit_math(quote: Quote) -> tuple[list[MathFinding], MathStatus]:
                 )
 
     has_unresolved_review = (
-        has_unreadable
+        gross_rows or has_unreadable
         or bool(ambiguous_neg_ids)
         or bool(negative_tax_idxs)
         or negative_stated_subtotal
@@ -614,7 +686,9 @@ def build_verdict_text(
                      "import": "आयात बिल", "export": "निर्यात बिल"}.get(quote.vendor_type, "बिल" if bill else "एस्टीमेट")
         prefix = f"इस {total_str} के {doc_label} में " if total_str else f"इस {doc_label} में "
         parts: list[str] = []
-        if math_status == "inconclusive":
+        if math_status == "inconclusive" and any(f.code == "GROSS_ROWS_INCONCLUSIVE" for f in math_findings):
+            parts.append("जोड़ कर सहित कुल रकम से मिलता है। पुष्टि करें कि हर मद की रकम में जीएसटी शामिल है।")
+        elif math_status == "inconclusive":
             parts.append("जोड़ से मिलाने के लिए अलग से कुल रकम नहीं दी गई है।" if no_reference
                          else "कुछ लाइनें अधूरी हैं, इसलिए कुल जोड़ की पुष्टि नहीं हो सकी।")
         elif subtotal_conflict and sub_finding is not None:
@@ -654,7 +728,9 @@ def build_verdict_text(
                  "import": "import bill", "export": "export bill"}.get(quote.vendor_type, "bill" if bill else "estimate")
     prefix = f"On this {total_str} {doc_label}, " if total_str else f"On this {doc_label}, "
     parts = []
-    if math_status == "inconclusive":
+    if math_status == "inconclusive" and any(f.code == "GROSS_ROWS_INCONCLUSIVE" for f in math_findings):
+        parts.append("the row amounts match the total with tax. Confirm whether they include GST.")
+    elif math_status == "inconclusive":
         parts.append("there is no separate total to check against the items." if no_reference
                      else "some rows are incomplete so totals cannot be verified yet.")
     elif subtotal_conflict and sub_finding is not None:

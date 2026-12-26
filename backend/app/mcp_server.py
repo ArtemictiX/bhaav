@@ -219,9 +219,19 @@ def mcp_info() -> dict[str, Any]:
 
 @router.post("/api/mcp")
 async def mcp_endpoint(request: Request) -> Response:
-    body = await request.body()
-    if len(body) > MAX_MCP_BYTES:
-        return _rpc_error(None, -32600, "Payload exceeds 64 KiB limit.", status_code=413)
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            if int(content_length) > MAX_MCP_BYTES:
+                return _rpc_error(None, -32600, "Payload exceeds 64 KiB limit.", status_code=413)
+        except ValueError:
+            return _rpc_error(None, -32600, "Invalid Content-Length header.", status_code=400)
+    chunks = bytearray()
+    async for chunk in request.stream():
+        if len(chunks) + len(chunk) > MAX_MCP_BYTES:
+            return _rpc_error(None, -32600, "Payload exceeds 64 KiB limit.", status_code=413)
+        chunks.extend(chunk)
+    body = bytes(chunks)
     try:
         msg = json.loads(body)
     except (UnicodeDecodeError, json.JSONDecodeError):

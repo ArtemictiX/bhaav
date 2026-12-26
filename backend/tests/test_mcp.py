@@ -101,3 +101,13 @@ def test_mcp_compare_and_phrases_tools_and_error_guards():
 
     oversized = client.post("/api/mcp", content=b"x" * 70000, headers={"Content-Type": "application/json"})
     assert oversized.status_code == 413
+
+    def _chunks():
+        for _ in range(10):
+            yield b"a" * 8000
+
+    chunked_oversized = client.post("/api/mcp", content=_chunks(), headers={"Content-Type": "application/json"})
+    assert chunked_oversized.status_code == 413
+
+    bad_cl = client.post("/api/mcp", content=b"{}", headers={"Content-Type": "application/json", "Content-Length": "abc"})
+    assert bad_cl.status_code == 400

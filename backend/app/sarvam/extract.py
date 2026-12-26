@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import json
 import math
 import re
@@ -8,6 +9,7 @@ from typing import Any, get_args
 
 import httpx
 from fastapi import HTTPException
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from app.cache import cache_get, cache_set, demo_cache_key
 from app.config import get_settings
@@ -36,15 +38,15 @@ EXTRACT_SCHEMA: dict[str, Any] = {
         },
         "line_items": {
             "type": "array",
-            "description": "All billed line items in order. Do NOT include PII like customer/vendor names, phone numbers, addresses, vehicle numbers, or account numbers.",
+            "description": "All billed line items in order, including amount-only rows in cropped tables. Leave missing descriptions blank. Exclude summary totals, payments and balances. Do NOT include PII like customer/vendor names, phone numbers, addresses, vehicle numbers, or account numbers.",
             "items": {
                 "type": "object",
                 "properties": {
                     "description": {"type": "string", "description": "Line item description or charge name."},
                     "quantity": {"type": "string", "description": "Printed quantity if present, else empty."},
                     "unit": {"type": "string", "description": "Unit such as pcs, sq.ft, hours, or empty."},
-                    "rate": {"type": "string", "description": "Printed unit rate if present, else empty."},
-                    "amount": {"type": "string", "description": "Printed line total amount in INR, or empty if unreadable."},
+                    "rate": {"type": "string", "description": "Printed unit rate on the same tax basis as amount. Leave blank if only MRP is printed alongside a taxable value."},
+                    "amount": {"type": "string", "description": "Printed line taxable value when separately shown, otherwise printed line amount. Empty if unreadable."},
                     "raw_text": {"type": "string", "description": "Short verbatim row text excluding any PII."},
                 },
             },
@@ -64,7 +66,7 @@ EXTRACT_SCHEMA: dict[str, Any] = {
             },
         },
         "discount": {"type": "string", "description": "Printed discount amount if present."},
-        "total": {"type": "string", "description": "Printed grand total amount in INR."},
+        "total": {"type": "string", "description": "Printed grand total or Total Bill Amount, even if item names are missing. Never use Amount Paid or Balance. Do not calculate."},
         "gstin_present": {
             "type": "boolean",
             "description": "True if a 15-char GSTIN is visibly printed on the bill, False if clearly absent. Never output the GSTIN string itself.",
@@ -333,6 +335,27 @@ def normalize_extracted_payload(
     )
 
 
+def _prepare_extract_image(data: bytes, mime: str) -> tuple[bytes, str]:
+    """Enlarge tiny raster crops before the single submission. Preserve normalized row positions."""
+    if mime not in {"image/png", "image/jpeg", "image/webp"}:
+        return data, mime
+    try:
+        with Image.open(io.BytesIO(data)) as src:
+            longest = max(src.size)
+            if longest >= 800 or getattr(src, "is_animated", False):
+                return data, mime
+            factor = min(6, math.ceil(800 / longest))
+            upright = ImageOps.exif_transpose(src).convert("RGBA")
+            white = Image.new("RGB", upright.size, "white")
+            white.paste(upright, mask=upright.getchannel("A"))
+            scaled = white.resize((white.width * factor, white.height * factor), Image.Resampling.LANCZOS)
+            out = io.BytesIO()
+            scaled.save(out, "PNG")
+            return out.getvalue(), "image/png"
+    except (UnidentifiedImageError, OSError, ValueError):
+        return data, mime
+
+
 def run_extract(
     image_bytes: bytes,
     filename: str,
@@ -377,6 +400,7 @@ def run_extract(
             return normalize_extracted_payload(cached["result"], annotations=cached.get("annotations"))
         return normalize_extracted_payload(cached)
 
+    image_bytes, mime_type = _prepare_extract_image(image_bytes, mime_type)
     client = get_client()
     t0 = time.perf_counter()
     try:
@@ -390,6 +414,8 @@ def run_extract(
             instructions=(
                 "Extract billing charges, taxes, totals, terms and currency only. Exclude diagnoses, "
                 "patient details, clinical notes, policy and shipment identifiers. "
+                "A cropped Amount column is valid. Preserve each unlabeled charge with an empty description. "
+                "Read Total Bill Amount separately from Amount Paid and Balance. Never infer missing numbers. "
                 "Set gstin_present as a boolean only. Do NOT extract GSTIN strings, personal names, "
                 "phone numbers, addresses, vehicle numbers, or bank/account numbers."
             ),

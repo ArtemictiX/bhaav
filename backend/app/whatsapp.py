@@ -97,6 +97,13 @@ def build_whatsapp_composer(
                 "कुछ आइटम में GST शामिल लिखा है और नीचे अलग से भी GST जुड़ा है — कृपया पुष्टि करें कि GST दो बार न लगा हो।",
                 "Kuch items mein GST included likha hai aur neeche alag se bhi GST laga hai — ek baar confirm kar dijiye ki double GST na ho.",
             )
+        elif f.code == "GROSS_ROWS_INCONCLUSIVE":
+            add(
+                math_id,
+                "Line amounts match the GST-inclusive total while a separate GST breakup is also shown — please confirm whether the listed row prices already include GST.",
+                "आइटम की राशियाँ GST सहित कुल के बराबर हैं और अलग से GST विवरण भी लिखा है — कृपया पुष्टि करें कि लिखी गई दरों में GST पहले से शामिल है या नहीं।",
+                "Line amounts GST-inclusive total se match karte hain aur alag GST breakup bhi diya hai — please confirm kar dijiye ki row rates mein GST already included hai ya nahi.",
+            )
 
     overlaps: set[str] = set()
     for rf in row_flags:
