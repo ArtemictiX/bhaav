@@ -221,7 +221,7 @@ export function QuestionsCard({
 
         <div className="wa-box">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <strong style={{ fontSize: '0.88rem', color: '#14532d' }}>WhatsApp reply</strong>
+            <strong style={{ fontSize: '0.88rem', color: 'var(--green)' }}>WhatsApp reply</strong>
             <div className="mode-tabs">
               {(['hinglish', 'en', 'hi'] as const).map((k) => (
                 <button

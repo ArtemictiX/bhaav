@@ -97,6 +97,8 @@ export default function App() {
   const [verdictLang,setVerdictLang]=useState<SpeechLangCode>("hi-IN")
   const [health, setHealth] = useState<HealthResponse | null>(null)
   const [samples, setSamples] = useState<SampleMeta[]>([])
+  const [connectionAttempt, setConnectionAttempt] = useState(0)
+  const [connectionError, setConnectionError] = useState<string | null>(null)
   const [activeSampleId, setActiveSampleId] = useState<string | null>(null)
   const [uploadedFile, setUploadedFile] = useState<File | null>(null)
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null)
@@ -225,26 +227,32 @@ export default function App() {
 
   useEffect(() => {
     const controller = new AbortController()
-    const healthCheck=fetchHealth(controller.signal)
-    healthCheck.then(setHealth)
-      .catch(()=>{if(!controller.signal.aborted)setError('Could not verify the connection. Please retry.')})
-    fetchSamples(controller.signal)
-      .then((list) => {
-        const ordered = sortSamples(list)
-        setSamples(ordered)
-        const preset = new URLSearchParams(location.search).get('sample')
-        const chosen = ordered.find(s => s.id === 'synthetic_' + preset)
-        if (chosen) void healthCheck.then(status => {
-          if (status.mode==='fixture' && !controller.signal.aborted && !analyzeSeqRef.current) void handleSelectSample(chosen)
-        }).catch(()=>{})
-
-      })
-      .catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === 'AbortError') return
-        setError(err instanceof Error ? err.message : 'Backend unreachable')
-      })
+    // Keep connection failures separate from edit errors. Retry only the two reads.
+    const { signal } = controller
+    const healthCheck = fetchHealth(signal).then(status => {
+      if (!signal.aborted) setHealth(status)
+      return status
+    }).catch(() => {
+      if (!signal.aborted) setConnectionError('Could not verify the connection.')
+      return null
+    })
+    const sampleCheck = fetchSamples(signal).then(list => {
+      const ordered = sortSamples(list)
+      if (!ordered.length) throw new Error('Empty sample list')
+      if (!signal.aborted) setSamples(ordered)
+      return ordered
+    }).catch(() => {
+      if (!signal.aborted) setConnectionError(previous => previous ?? 'Could not load the samples.')
+      return []
+    })
+    void Promise.all([healthCheck, sampleCheck]).then(([status, list]) => {
+      if (signal.aborted || status?.mode !== 'fixture' || analyzeSeqRef.current) return
+      const preset = new URLSearchParams(location.search).get('sample')
+      const chosen = list.find(s => s.id === 'synthetic_' + preset)
+      if (chosen) void handleSelectSample(chosen)
+    })
     return () => controller.abort()
-  }, [handleSelectSample])
+  }, [handleSelectSample, connectionAttempt])
 
   async function handleFileSelected(file: File, force = false) {
     if (!health) { setError('Cannot verify the upload mode. Retry the connection first.'); return }
@@ -612,14 +620,14 @@ export default function App() {
           {(page==='home' || needsQuote) && <section className="landing">
             <div className="paper-slip">
               <h2>Try a sample</h2>
-              {samples.map(s=><button key={s.id} type="button" disabled={!!loadingStage}
+              {samples.map(s=><button key={s.id} type="button" disabled={!health || !!loadingStage}
                 onClick={()=>{if(page!=='practice')go('review');void handleSelectSample(s)}}>
                 <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
                   <path d={s.vendor_type==='garage'?'M3 17v-5l3-7h12l3 7v5H3Zm0-6h18M5 17v3m14-3v3M6 14h3m6 0h3':s.vendor_type==='landlord'?'M2 11 12 3l10 8M5 9v12h14V9M10 21v-8h4v8':'M3 4h15v6H3zM18 7h3v6h-9v3M10 16h4v6h-4z'}/>
                 </svg>
                 {s.vendor_type==='garage'?'Garage estimate':s.vendor_type==='landlord'?'Deposit settlement':'Painting estimate'}
               </button>)}
-              {!samples.length && <p role="status">{error?'Samples unavailable':'Loading samples…'}</p>}
+              {!samples.length && <p role="status">{connectionError?'Samples unavailable':'Loading samples…'}</p>}
               <small>All samples are synthetic</small>
             </div>
             <div className="welcome" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)void handleFileSelected(f)}}>
@@ -653,9 +661,18 @@ export default function App() {
                 <button disabled={!health || !!loadingStage} className="btn btn-primary" onClick={()=>fileInputRef.current?.click()}><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 4v16M4 12h16"/></svg>Add a quote</button>
                 <button disabled={!health || !!loadingStage} className="btn" onClick={()=>cameraInputRef.current?.click()}><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2"><path d="M2 7h5l2-3h6l2 3h5v13H2Z"/><circle cx="12" cy="13" r="4"/></svg>Camera</button>
               </div>
-              <button disabled={!!loadingStage} className="text-action" onClick={()=>handleStartManualEntry()}>Enter items manually</button>
+              <button disabled={!health || !!loadingStage} className="text-action" onClick={()=>handleStartManualEntry()}>Enter items manually</button>
               {quote && <a className="text-action" href="#review">Resume quote</a>}
-              <small>{isLiveMode?'Redact personal details before sending a PNG, JPEG or PDF to Sarvam. Limit 8 MB.':'Demo mode. Enter figures beside a redacted photo.'}</small>
+              {!health ? !connectionError && <small role="status">Connecting to BHAAV. This can take a minute.</small>
+                : <small>{isLiveMode?'Redact personal details before sending a PNG, JPEG or PDF to Sarvam. Limit 8 MB.':'Demo mode. Enter figures beside a redacted photo.'}</small>}
+              {connectionError && <div className="banner red" role="alert">
+                {connectionError}
+                <button className="btn" type="button" onClick={() => {
+                  setConnectionError(null)
+                  setHealth(null)
+                  setConnectionAttempt(n => n + 1)
+                }}>Retry connection</button>
+              </div>}
             </div>
           </section>}
           {page!=='home' && !needsQuote && <nav className="quote-path" aria-label="Quote tasks">
@@ -677,7 +694,6 @@ export default function App() {
               {quote && auditStale && !Object.keys(inputErrors).length && (
                 <button type="button" className="btn" onClick={() => handleQuoteEdited(quote)}>Retry checks</button>
               )}
-              {(!health || !samples.length) && <button className="btn" type="button" onClick={() => window.location.reload()}>Retry connection</button>}
             </div>}
 
           {page!=='home' && preflight && (!preflight.proceed_recommended || preflight.warnings.length > 0) && (

@@ -5,7 +5,9 @@
 
 ## What BHAAV Solves
 
-Most Indian households lose serious money in single opaque quotes (`₹5,000–₹1,00,000+`) — car repair estimates, home painting *kaccha* slips, and rental deposit settlements — where totals misadd, GST is billed without a valid GSTIN or at outdated slabs, or vague lump sums hide optional add-ons.
+[Try the synthetic garage estimate](https://bhaav-staging.vercel.app/?sample=garage#review). The four charges add up to ₹15,600. The printed subtotal is ₹16,000. Open **Items** to check the original lines, then **Reply** to ask the garage about the ₹400 discrepancy. Only record savings if the vendor confirms a reduction.
+
+The hosted demo uses synthetic samples and manual entry. Live document extraction, translation and speech require a separately configured backend.
 
 **Core trust contract:**
 - **Code does 100% of the arithmetic** (Python `Decimal`, never an LLM). Every discrepancy is labeled as an arithmetic mismatch — never inflated into "predicted savings".

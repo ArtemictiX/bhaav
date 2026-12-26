@@ -33,3 +33,11 @@ The live route limit counts accepted requests. Operation limits reserve each rel
 Keep public paid traffic disabled until a separate live budget is approved and a durable spending control is verified. Confirm proxy addresses before setting `TRUSTED_PROXY_IPS`. With no trusted proxies, clients behind a shared proxy can share a quota. CORS is a browser policy and provides no spending guarantee. Use only reviewed, redacted documents for the [benchmark](backend/BENCHMARK.md).
 
 If checks fail, stop promotion. Restore the last verified fixture deployment, remove the provider key, set the provider limit to zero and recheck both probes. Verify the active version directly if a failed rollout leaves an older service running.
+
+## Controlled language retest
+
+Keep both hosted services in fixture configuration. Before spending, agree on the rupee ceiling, verify the independent spending limit and record starting credits. From `backend/`, run `uv run pytest -v tests/test_translate_languages.py tests/test_staging.py` offline first.
+
+1. After authorization, use an isolated local backend and the bundled garage `extract.json` as the quote. Use only `POST /api/verdict/speak`. Start with `bn-IN`, then `ta-IN`. Set the process limit to two provider submissions for the first language to allow Mayura and Bulbul v4 Flash. A third submission for v3 fallback must be blocked. Keep a cumulative spend log across restarts.
+2. Check the native script and listen to the audio. ₹18,880 must remain the total and ₹400 the discrepancy. Matching the amounts alone cannot detect reversed meanings. Require the requested language, a live translation, primary v4 Flash telemetry and playable audio. Stop on fallback, changed meaning, missing billing evidence or insufficient remaining budget.
+3. Record model, latency, observed credit change and verdict for each language. Reconcile credits before continuing to Telugu, Marathi, Gujarati, Kannada, Malayalam and Punjabi. The standalone translation smoke test covers Bengali only and bypasses the server's HTTP limits.

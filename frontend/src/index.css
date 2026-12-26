@@ -1238,6 +1238,10 @@ textarea:focus-visible {
   margin-bottom: 10px;
 }
 
+.q-local, .q-en {
+  text-wrap: pretty;
+}
+
 .q-local {
   font-size: 0.94rem;
   font-weight: 600;

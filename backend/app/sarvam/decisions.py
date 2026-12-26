@@ -155,14 +155,17 @@ def _fallback_105b(
         return norm
     except Exception as exc:
         ms = int((time.perf_counter() - t0) * 1000)
+        if isinstance(exc, HTTPException) and exc.status_code != 429:
+            raise
         if events is not None:
             events.append(
                 make_event(
-                    "Sarvam Prism",
-                    settings.prism_model,
+                    "Sarvam 105B (fallback)",
+                    settings.llm_model,
                     ms,
                     source="abstain",
-                    note=f"fallback-105b failed: {type(exc).__name__}",
+                    note="daily provider budget reached; skipped 105B fallback"
+                    if isinstance(exc, HTTPException) else f"fallback-105b failed: {type(exc).__name__}",
                 )
             )
         return _abstain_all(questions)
@@ -220,7 +223,9 @@ def decide(
                     )
                 )
             return normalize_decisions_response(resp.answers, source=src, questions=questions)
-        except HTTPException:
+        except HTTPException as exc:
+            if exc.status_code != 429:
+                raise
             ms = int((time.perf_counter() - t0) * 1000)
             if events is not None:
                 events.append(

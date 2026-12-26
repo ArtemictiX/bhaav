@@ -168,3 +168,26 @@ def test_provider_budget_429_stops_fallback_chains(live, monkeypatch):
         assert (audio, mime) == (None, None)
         assert len(tts_events) == 1 and "skipped v3 fallback" in (tts_events[0].note or "")
 
+
+def test_last_provider_slot_exhausted_between_prism_and_fallback(live, monkeypatch):
+    from app.sarvam import decisions
+
+    monkeypatch.setattr(live, "max_daily_provider_calls", 1)
+    calls = []
+
+    def failed_prism(**kwargs):
+        calls.append(kwargs["model"])
+        raise ValueError("unavailable")
+
+    provider = SimpleNamespace(
+        decisions=SimpleNamespace(create=failed_prism),
+        chat=SimpleNamespace(completions_v2=lambda **kw: pytest.fail("fallback exceeded cap")),
+    )
+    monkeypatch.setattr(decisions, "get_client", lambda: provider)
+    events = []
+    with ratelimit.live_concurrency_guard(Request({"type": "http", "path": "/api/audit", "headers": []})):
+        answers = decisions.decide(live.prism_model, "{}", {"q": {"type": "noul"}}, events=events)
+    assert calls == [live.prism_model]
+    assert answers["q"]["source"] == "abstain"
+    assert events[-1].model == live.llm_model and "budget reached" in events[-1].note
+
