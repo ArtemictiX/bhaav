@@ -239,7 +239,9 @@ body:has(.call-sheet[open]){overflow:hidden}
   padding:12px 0;border-bottom:1px solid var(--border)}
 .call-sheet h2{margin:0;font-size:clamp(18px,4vw,24px)}
 .call-sheet p,.call-sheet small{color:var(--muted);font-size:14px;line-height:1.5;margin:10px 0}
-.call-sheet :is(button,input,select,textarea){font:inherit;min-height:44px;white-space:normal;max-width:100%;min-width:0}
+.call-sheet :is(button,input,select,textarea){font:inherit;min-height:44px;max-width:100%;min-width:0}
+.call-sheet button{white-space:normal}
+.call-sheet select{white-space:nowrap;text-overflow:ellipsis}
 .call-sheet :is(input,select,textarea){padding:8px;color:var(--ink);background:var(--surface-alt);border:1px solid var(--border-strong)}
 .call-sheet .btn{font-size:15px;padding:9px 12px}
 .call-sheet .text-action{font-size:15px;text-align:left;margin:0}
@@ -261,3 +263,17 @@ body:has(.call-sheet[open]){overflow:hidden}
   .call-actions{gap:8px}
   .call-sheet textarea{min-height:9em}
 }
+.dictate-box{margin:0 0 14px;padding:0 12px;border-top:1px dashed var(--border-strong);border-bottom:1px dashed var(--border-strong);background:var(--surface-alt)}
+.dictate-box summary{padding:10px 0;min-height:44px;font-size:14px}
+.dictate-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 12px}
+.dictate-input{flex:1 1 220px;min-width:0}
+.dictate-preview{margin:8px 0 12px;padding:10px;border:1px solid var(--border-strong);background:var(--surface);border-radius:var(--radius)}
+.dictate-preview-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.dictate-list{list-style:none;margin:0;padding:0}
+.dictate-list li{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px dashed var(--border);font-size:14px}
+.pushback-guide{margin-top:28px}
+.pushback-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}
+.pushback-list{display:grid;gap:12px}
+.pushback-item{padding:14px;border:1px solid var(--border-strong);background:var(--surface);border-radius:var(--radius)}
+.pushback-claim{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;font-size:15px}
+.pushback-reply{margin:0 0 6px;font-size:14px;color:var(--muted);max-width:68ch}
