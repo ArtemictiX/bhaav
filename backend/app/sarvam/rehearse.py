@@ -771,7 +771,13 @@ def _recorded_garage_verdict(
         meta = manifest.get("_meta")
         if not isinstance(meta, dict):
             return None
-        if hashlib.sha256(extract_bytes).hexdigest() != meta.get("canonical_quote_sha256"):
+        # The recording manifest may be built on Windows and served from a Linux checkout.
+        # Permit only newline conversion. Keep all other bytes and both script pins exact.
+        lf = extract_bytes.replace(b"\r\n", b"\n")
+        if meta.get("canonical_quote_sha256") not in (
+            hashlib.sha256(lf).hexdigest(),
+            hashlib.sha256(lf.replace(b"\n", b"\r\n")).hexdigest(),
+        ):
             return None
         cur_en = build_verdict_script(quote, math_findings, math_status, rule_findings, lang="en-IN")
         cur_hi = build_verdict_script(quote, math_findings, math_status, rule_findings, lang="hi-IN")

@@ -308,6 +308,24 @@ def test_recorded_garage_sample_audio_requires_exact_unmodified_match():
     assert "400" not in edited_body["script"]
 
 
+def test_garage_recordings_survive_checkout_newlines_only(monkeypatch):
+    from pathlib import Path
+
+    client = TestClient(app)
+    quote = client.post("/api/analyze", data={"sample_id": "synthetic_garage"}).json()["quote"]
+    extract = r_mod.get_settings().samples_dir / "synthetic_garage" / "extract.json"
+    lf = extract.read_bytes().replace(b"\r\n", b"\n")
+    original = Path.read_bytes
+    monkeypatch.setattr(Path, "read_bytes", lambda path: contents if path == extract else original(path))
+    for contents in (lf, lf.replace(b"\n", b"\r\n")):
+        for lang in SUPPORTED_LANGUAGES:
+            response = client.post("/api/verdict/speak", json={"quote": quote, "lang": lang["code"]})
+            assert response.json()["source"] == "recorded_sample"
+    contents = lf + b" "
+    response = client.post("/api/verdict/speak", json={"quote": quote, "lang": "hi-IN"})
+    assert response.json()["audio_base64"] is None
+
+
 def test_recorded_garage_sample_audio_invalidates_on_verdict_template_drift(monkeypatch):
     client = TestClient(app)
     sample = client.post("/api/analyze", data={"sample_id": "synthetic_garage"}).json()
