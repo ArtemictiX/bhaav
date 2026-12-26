@@ -5,11 +5,15 @@ import re
 import time
 from typing import Any, Literal
 
+import httpx
+from fastapi import HTTPException
+
 from app.config import get_settings
 from app.math_engine import build_verdict_text
 from app.numbers import extract_currency_amounts, parse_inr
-from app.sarvam.client import get_client
+from app.sarvam.client import get_client, request_options
 from app.sarvam.decisions import decide
+from app.sarvam.translate import SupportedLangCode, translate_text
 from app.schemas import (
     MathFinding,
     MathStatus,
@@ -56,7 +60,7 @@ BHAAV_KEYTERMS: list[str] = [
     "rupees",
 ]
 
-# Verified v4-flash speakers from installed sarvamai==0.1.54a1 SDK
+# Verified v4-flash speakers from installed sarvamai SDK across all 10 Indian languages + English
 V4_SPEAKERS: dict[str, dict[str, str]] = {
     "hi-IN": {
         "garage": "amit_hi_conversational",
@@ -70,28 +74,61 @@ V4_SPEAKERS: dict[str, dict[str, str]] = {
         "landlord": "rohan_en_recovery",
         "default": "dev_en_conversational",
     },
+    "bn-IN": {"default": "roopa_bn_conversational"},
+    "ta-IN": {"default": "gokul_ta_narration"},
+    "te-IN": {"default": "kavitha_te_conversation"},
+    "mr-IN": {"default": "ishita_mr_conversational"},
+    "gu-IN": {"default": "pooja_gu_conversational"},
+    "kn-IN": {"default": "chaitra_kn_conversation"},
+    "ml-IN": {"default": "anagha_ml_companion"},
+    "pa-IN": {"default": "anand_pa_conversation"},
+    "od-IN": {"default": "ashis_or_customer"},
 }
 
 V3_FALLBACK_SPEAKERS: dict[str, str] = {
     "hi-IN": "aditya",
     "en-IN": "aditya",
+    "bn-IN": "roopa",
+    "ta-IN": "gokul",
+    "te-IN": "kavitha",
+    "mr-IN": "ishita",
+    "gu-IN": "pooja",
+    "kn-IN": "kavya",
+    "ml-IN": "priya",
+    "pa-IN": "anand",
+    "od-IN": "aditya",
 }
 
-_DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
+_SCRIPT_REGEXES: dict[str, re.Pattern[str]] = {
+    "hi-IN": re.compile(r"[\u0900-\u097F]"),
+    "mr-IN": re.compile(r"[\u0900-\u097F]"),
+    "bn-IN": re.compile(r"[\u0980-\u09FF]"),
+    "pa-IN": re.compile(r"[\u0A00-\u0A7F]"),
+    "gu-IN": re.compile(r"[\u0A80-\u0AFF]"),
+    "od-IN": re.compile(r"[\u0B00-\u0B7F]"),
+    "ta-IN": re.compile(r"[\u0B80-\u0BFF]"),
+    "te-IN": re.compile(r"[\u0C00-\u0C7F]"),
+    "kn-IN": re.compile(r"[\u0C80-\u0CFF]"),
+    "ml-IN": re.compile(r"[\u0D00-\u0D7F]"),
+}
 _LATIN_RE = re.compile(r"[A-Za-z]")
 
 
-def is_valid_tts_script(text: str, lang: LangCode) -> bool:
-    """Guard bulbul:v4-flash against fully romanized Hindi (which degrades TTS quality)."""
-    if lang != "hi-IN":
+def is_valid_tts_script(text: str, lang: SupportedLangCode) -> bool:
+    """Guard bulbul:v4-flash against fully romanized Indic text (which degrades TTS quality)."""
+    if lang == "en-IN":
         return True
-    dev_chars = len(_DEVANAGARI_RE.findall(text))
+    script_re = _SCRIPT_REGEXES.get(lang)
+    if script_re is None:
+        return True
+    # Native numerals alone do not establish the language of a sentence.
+    indic_chars = sum(ch.isalpha() for ch in script_re.findall(text))
     lat_chars = len(_LATIN_RE.findall(text))
-    total = dev_chars + lat_chars
+    total = indic_chars + lat_chars
     if total == 0:
         return False
-    # Require at least 35% Devanagari for hi-IN (allows natural English loanwords like GST/OEM)
-    return (dev_chars / total) >= 0.35
+    # Require at least 35% native script for Indic languages (allows GST/OEM loanwords)
+    return (indic_chars / total) >= 0.35
 
 
 def _vendor_label(vendor_type: str) -> str:
@@ -168,7 +205,7 @@ def _opening_line(req: RehearseStartRequest) -> tuple[str, list[str]]:
 
 def _synthesize_tts(
     text: str,
-    lang: LangCode,
+    lang: SupportedLangCode,
     vendor_type: str,
     events: list[TelemetryEvent] | None,
 ) -> tuple[str | None, str | None]:
@@ -176,11 +213,16 @@ def _synthesize_tts(
     if settings.bhaav_mode == "fixture" or not settings.key_configured:
         return None, None
 
+    if len(text) > 500:
+        if events is not None:
+            events.append(make_event("Bulbul", "bulbul:v4-flash", 0, source="abstain", note="Full script exceeds the speech limit"))
+        return None, None
+
     if not is_valid_tts_script(text, lang):
         # Safety net: never send degraded romanized Hindi to bulbul:v4-flash
         if events is not None:
             events.append(
-                make_event("Bulbul", "bulbul:v4-flash", 0, source="abstain", note="script validator skipped romanized hi-IN")
+                make_event("Bulbul", "bulbul:v4-flash", 0, source="abstain", note=f"script validator skipped non-native {lang}")
             )
         return None, None
 
@@ -191,7 +233,8 @@ def _synthesize_tts(
     t0 = time.perf_counter()
     try:
         resp = client.text_to_speech.convert(
-            text=text[:500],
+            request_options=request_options(),
+            text=text,
             language_code=lang,
             speaker=speaker,  # type: ignore[arg-type]
             model="bulbul:v4-flash",
@@ -201,6 +244,8 @@ def _synthesize_tts(
         )
         ms = int((time.perf_counter() - t0) * 1000)
         audio = resp.audios[0] if resp.audios else None
+        if not audio:
+            raise ValueError("Missing audio")
         if events is not None:
             events.append(
                 make_event(
@@ -208,18 +253,32 @@ def _synthesize_tts(
                     "bulbul:v4-flash",
                     ms,
                     source="live",
-                    chars=len(text[:500]),
-                    note=f"speaker={speaker}, chars={len(text[:500])}",
+                    chars=len(text),
+                    note=f"speaker={speaker}, chars={len(text)}",
                 )
             )
         return audio, "audio/mpeg" if audio else None
+    except HTTPException:
+        ms = int((time.perf_counter() - t0) * 1000)
+        if events is not None:
+            events.append(
+                make_event(
+                    "Bulbul",
+                    "bulbul:v4-flash",
+                    ms,
+                    source="abstain",
+                    note="daily provider budget reached; skipped v3 fallback",
+                )
+            )
+        return None, None
     except Exception:
         # Automatic fallback to bulbul:v3
         t1 = time.perf_counter()
         try:
             v3_speaker = V3_FALLBACK_SPEAKERS.get(lang, "aditya")
             resp = client.text_to_speech.convert(
-                text=text[:500],
+                request_options=request_options(),
+                text=text,
                 language_code=lang,
                 speaker=v3_speaker,  # type: ignore[arg-type]
                 model="bulbul:v3",
@@ -228,6 +287,8 @@ def _synthesize_tts(
             )
             ms = int((time.perf_counter() - t1) * 1000)
             audio = resp.audios[0] if resp.audios else None
+            if not audio:
+                raise ValueError("Missing fallback audio")
             if events is not None:
                 events.append(
                     make_event(
@@ -235,11 +296,18 @@ def _synthesize_tts(
                         "bulbul:v3",
                         ms,
                         source="fallback",
-                        chars=len(text[:500]),
+                        chars=len(text),
                         note=f"v3 fallback speaker={v3_speaker}",
                     )
                 )
             return audio, "audio/mpeg" if audio else None
+        except HTTPException:
+            ms = int((time.perf_counter() - t1) * 1000)
+            if events is not None:
+                events.append(
+                    make_event("Bulbul", "bulbul:v3", ms, source="abstain", note="daily provider budget reached")
+                )
+            return None, None
         except Exception as exc:
             ms = int((time.perf_counter() - t1) * 1000)
             if events is not None:
@@ -474,12 +542,25 @@ def step_rehearsal(req: RehearseTurnRequest) -> RehearseTurnResponse:
         )
         # Only fall back on TypeError (SDK kwarg mismatch); never double-bill on transient API errors.
         try:
-            resp = client.chat.completions_v2(**kwargs, reasoning_effort="none")  # type: ignore[arg-type]
-        except TypeError:
-            resp = client.chat.completions_v2(**kwargs)  # type: ignore[arg-type]
+            resp = client.chat.completions_v2(**kwargs, reasoning_effort="none", request_options=request_options())  # type: ignore[arg-type]
+        except TypeError as exc:
+            if "unexpected keyword argument 'reasoning_effort'" not in str(exc):
+                raise
+            resp = client.chat.completions_v2(**kwargs, request_options=request_options())  # type: ignore[arg-type]
         ms = int((time.perf_counter() - t0) * 1000)
         reply_text = (resp.choices[0].message.content or "").strip()  # type: ignore[union-attr]
         events.append(make_event("Sarvam 105B", "sarvam-105b-conversations", ms, source="live"))
+    except HTTPException:
+        ms = int((time.perf_counter() - t0) * 1000)
+        events.append(
+            make_event(
+                "Sarvam 105B",
+                "sarvam-105b-conversations",
+                ms,
+                source="template",
+                note="daily provider budget reached; used deterministic reply",
+            )
+        )
     except Exception as exc:
         ms = int((time.perf_counter() - t0) * 1000)
         events.append(
@@ -559,7 +640,16 @@ def transcribe_rehearsal_audio(
     )
     if codec:
         kwargs["input_audio_codec"] = codec
-    resp = client.speech_to_text.transcribe(**kwargs)  # type: ignore[arg-type]
+    options = request_options()
+    try:
+        resp = client.speech_to_text.transcribe(**kwargs, request_options=options)  # type: ignore[arg-type]
+    except (TimeoutError, httpx.TimeoutException):
+        raise HTTPException(504, "Transcription timed out. Type your reply to continue.") from None
+    except HTTPException:
+        raise
+    except Exception:
+        # Keep provider error bodies and audio metadata out of HTTP responses and logs.
+        raise HTTPException(503, "Transcription is unavailable. Type your reply to continue.") from None
     ms = int((time.perf_counter() - t0) * 1000)
     events.append(
         make_event(
@@ -596,11 +686,35 @@ def speak_verdict(
     math_status: MathStatus,
     rule_findings: list[RuleFinding],
     *,
-    lang: LangCode = "hi-IN",
+    lang: SupportedLangCode = "hi-IN",
 ) -> VerdictSpeakResponse:
     settings = get_settings()
     events: list[TelemetryEvent] = []
-    script = build_verdict_script(quote, math_findings, math_status, rule_findings, lang=lang)
+
+    if lang in {"en-IN", "hi-IN"}:
+        script = build_verdict_script(quote, math_findings, math_status, rule_findings, lang=lang)
+    else:
+        # Build deterministic English verdict first, then translate via Mayura with rupee-amount guard
+        en_script = build_verdict_script(quote, math_findings, math_status, rule_findings, lang="en-IN")
+        script, tr_src = translate_text(
+            en_script,
+            lang,
+            source_lang="en-IN",
+            mode="formal",
+            events=events,
+        )
+        if settings.bhaav_mode == "live" and settings.key_configured and (
+            tr_src != "live" or not is_valid_tts_script(script, lang)
+        ):
+            # Never bill for a different language or label English audio as the requested language.
+            events.append(make_event(
+                "Bulbul", "bulbul:v4-flash", 0, source="abstain",
+                note=f"Skipped {lang} speech because translation could not be verified",
+            ))
+            return VerdictSpeakResponse(
+                script=en_script, lang="en-IN", source="abstain", telemetry=events,
+            )
+
     if settings.bhaav_mode == "fixture" or not settings.key_configured:
         events.append(
             make_event(

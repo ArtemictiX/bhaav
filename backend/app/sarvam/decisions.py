@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import time
 from typing import Any
 
+from fastapi import HTTPException
+
 from app.config import get_settings
-from app.sarvam.client import get_client
+from app.sarvam.client import get_client, request_options, strip_json_fences
 from app.schemas import DecisionSource, MathFinding, Quote, QuoteFlag, RowFlag, TelemetryEvent
 from app.telemetry import make_event
 
@@ -20,17 +23,20 @@ FLAG_CRITERIA: dict[str, str] = {
 }
 
 
-def _strip_fences(text: str) -> str:
-    cleaned = text.strip()
-    cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"\s*```$", "", cleaned)
-    return cleaned.strip()
+def _probability(value: Any) -> float:
+    if isinstance(value, bool):
+        raise ValueError("Expected probability")
+    number = float(value)
+    if not 0 <= number <= 1:
+        raise ValueError("Invalid probability")
+    return number
 
 
 def normalize_decisions_response(
     raw_answers: dict[str, Any],
     *,
     source: DecisionSource,
+    questions: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Normalize Sarvam SystemOneResponse.answers (or raw dict) into uniform entries.
 
@@ -42,36 +48,37 @@ def normalize_decisions_response(
             ans = ans.model_dump()
         if not isinstance(ans, dict):
             continue
-        qtype = ans.get("type")
-        if qtype == "noul" or ("noul" in ans and qtype is None):
-            p_yes = float(ans["noul"])
-            out[qid] = {
-                "type": "noul",
-                "probs": {"yes": p_yes, "no": round(1.0 - p_yes, 6)},
-                "top": "yes" if p_yes >= 0.5 else "no",
-                "confidence": p_yes,
-                "source": source,
-            }
-        elif qtype == "choice" or ("choice" in ans and qtype is None):
-            probs = {str(k): float(v) for k, v in (ans.get("probabilities") or {}).items()}
-            top = str(ans["choice"])
-            conf = float(ans.get("confidence", probs.get(top, 0.0)))
-            out[qid] = {
-                "type": "choice",
-                "probs": probs,
-                "top": top,
-                "confidence": conf,
-                "source": source,
-            }
-        elif qtype == "score" or ("score" in ans and qtype is None):
-            probs = {str(k): float(v) for k, v in (ans.get("probabilities") or {}).items()}
-            out[qid] = {
-                "type": "score",
-                "probs": probs,
-                "top": float(ans["score"]),
-                "confidence": float(ans.get("confidence", 0.0)),
-                "source": source,
-            }
+        qtype = ans.get("type") or next((k for k in ("noul", "choice", "score") if k in ans), None)
+        spec = questions.get(qid, {}) if questions is not None else {}
+        if questions is not None and qtype != spec.get("type"):
+            continue
+        # An invalid answer should abstain locally, not trigger a second paid batch.
+        try:
+            if qtype == "noul":
+                conf = _probability(ans["noul"])
+                probs = {"yes": conf, "no": round(1.0 - conf, 6)}
+                top = "yes" if conf >= 0.5 else "no"
+            elif qtype in ("choice", "score"):
+                raw = ans.get("probabilities")
+                if raw is not None and not isinstance(raw, dict):
+                    continue
+                probs = {str(k): _probability(v) for k, v in (raw or {}).items()}
+                if qtype == "choice":
+                    top = ans["choice"]
+                    if not isinstance(top, str) or not top or (spec.get("criteria") and top not in spec["criteria"]):
+                        continue
+                    # Use P(class) ahead of Prism's separate confidence margin.
+                    conf = probs[top] if top in probs else _probability(ans.get("confidence", 0.0))
+                else:
+                    top = float(ans["score"])
+                    if not math.isfinite(top):
+                        continue
+                    conf = _probability(ans.get("confidence", 0.0))
+            else:
+                continue
+        except (KeyError, ValueError, TypeError, OverflowError):
+            continue
+        out[qid] = {"type": qtype, "probs": probs, "top": top, "confidence": conf, "source": source}
     return out
 
 
@@ -114,6 +121,7 @@ def _fallback_105b(
     t0 = time.perf_counter()
     try:
         resp = client.chat.completions_v2(
+            request_options=request_options(),
             model=settings.llm_model,
             messages=[
                 {"role": "system", "content": "You are a conservative structured classifier. Return ONLY JSON."},
@@ -125,7 +133,7 @@ def _fallback_105b(
         )
         ms = int((time.perf_counter() - t0) * 1000)
         content = resp.choices[0].message.content or "{}"  # type: ignore[union-attr]
-        parsed = json.loads(_strip_fences(content))
+        parsed = json.loads(strip_json_fences(content))
         raw_answers = parsed.get("answers", parsed) if isinstance(parsed, dict) else {}
         # Fill in types from question spec so normalizer works consistently
         typed: dict[str, Any] = {}
@@ -133,7 +141,7 @@ def _fallback_105b(
             entry = raw_answers.get(qid)
             if isinstance(entry, dict):
                 typed[qid] = {**entry, "type": qspec["type"]}
-        norm = normalize_decisions_response(typed, source="fallback-105b")
+        norm = normalize_decisions_response(typed, source="fallback-105b", questions=questions)
         if events is not None:
             events.append(
                 make_event(
@@ -182,7 +190,7 @@ def decide(
     if not questions:
         return {}
 
-    req_opts = {"additional_body_parameters": {"images": images}} if images else None
+    req_opts = {"additional_body_parameters": {"images": images}} if images else {}
     product_label = "Clef" if "clef" in model.lower() else "Sarvam Prism"
     src: DecisionSource = "clef" if "clef" in model.lower() else "sarvam-prism"
 
@@ -195,7 +203,7 @@ def decide(
                 model=model,
                 state=state,
                 questions=questions,  # type: ignore[arg-type]
-                request_options=req_opts,  # type: ignore[arg-type]
+                request_options={**request_options(), **req_opts},  # type: ignore[arg-type]
             )
             ms = int((time.perf_counter() - t0) * 1000)
             usage = getattr(resp, "usage", None)
@@ -211,7 +219,20 @@ def decide(
                         note=f"batched {len(questions)} questions" + (" (retry)" if attempt else ""),
                     )
                 )
-            return normalize_decisions_response(resp.answers, source=src)
+            return normalize_decisions_response(resp.answers, source=src, questions=questions)
+        except HTTPException:
+            ms = int((time.perf_counter() - t0) * 1000)
+            if events is not None:
+                events.append(
+                    make_event(
+                        product_label,
+                        model,
+                        ms,
+                        source="abstain",
+                        note="daily provider budget reached; skipped fallback",
+                    )
+                )
+            return _abstain_all(questions)
         except Exception as exc:
             last_exc = exc
             if attempt == 0 and _is_retryable(exc):
@@ -372,7 +393,14 @@ def map_decisions_to_flags(
         )
 
         # Hard abstention gate when row lacks enough spec to evaluate fairly
-        if evaluable_p is not None and evaluable_p < settings.evaluable_threshold and top in {"clear", "missing_spec_or_brand"}:
+        clear_prob = float(probs["clear"]) if "clear" in probs else None
+        non_clear_consensus = (
+            top != "clear"
+            and clear_prob is not None
+            and clear_prob <= 0.15
+            and conf >= 0.45
+        )
+        if (evaluable_p is None or evaluable_p < settings.evaluable_threshold) and top in {"clear", "missing_spec_or_brand"}:
             row_flags.append(
                 RowFlag(
                     row_id=item.id,
@@ -385,7 +413,7 @@ def map_decisions_to_flags(
                     source=src,
                 )
             )
-        elif top != "clear" and conf >= settings.flag_threshold:
+        elif top != "clear" and (conf >= settings.flag_threshold or non_clear_consensus):
             severity = "red" if item.id in math_row_ids else "amber"
             readable_label = top.replace("_", " ")
             row_flags.append(

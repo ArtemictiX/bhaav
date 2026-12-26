@@ -2,15 +2,31 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+
+CENT = Decimal("0.01")
+
+
+def quantize_inr(val: Decimal) -> Decimal:
+    """Round an INR Decimal cleanly to 2 decimal places using standard HALF_UP."""
+    return val.quantize(CENT, rounding=ROUND_HALF_UP)
 
 _CURRENCY_PREFIX_RE = re.compile(r"(?i)^(?:₹|rs\.?|inr)\s*")
 _TRAILING_DASH_RE = re.compile(r"\s*/-\s*$")
 _PERCENT_RE = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*%?\s*$")
 _NUMBER_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
 _GROUPED = re.compile(r"-?(?:\d{1,2}(?:,\d{2})+,\d{3}|\d{1,3}(?:,\d{3})+)(?:\.\d+)?")
+_INDIC_RUPEE_WORDS = (
+    r"rupees?|रुपये|रुपए|रु\.?|টাকা|রুপি|ரூபாய்|ரூ\.?|రూపాయలు|రూ\.?|"
+    r"રૂપિયા|રૂ\.?|ರೂಪಾಯಿ|ರೂ\.?|രൂപ|ਰੁਪਏ|ଟଙ୍କା"
+)
+_CURRENCY_WORD = rf"(?:rs\.?|inr|{_INDIC_RUPEE_WORDS})(?![a-z])"
+_FIGURE = r"\d+(?:,+\d+)*(?:\.\d+)?"
 _RUPEE_MENTION_RE = re.compile(
-    r"(?i)(?:₹|rs\.?|inr)\s*(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s*(?:₹|rs\.?|inr|rupees?|रुपये|रुपए)\b"
+    # A word ending in 'rs' (e.g. 'repairs') is not a currency prefix.
+    rf"(?:(?P<before>[-−])\s*)?(?:₹|(?<!\w){_CURRENCY_WORD})\s*(?P<prefix>[-−]?{_FIGURE})"
+    rf"|(?<![\d.,])(?P<suffix>[-−]?{_FIGURE})\s*(?:₹(?!\s*\d)|{_CURRENCY_WORD})",
+    re.IGNORECASE,
 )
 
 
@@ -30,20 +46,18 @@ def normalize_indic_digits(text: str) -> str:
     return "".join(out)
 
 
-def extract_currency_amounts(text: str) -> list[Decimal]:
+def extract_currency_amounts(text: str, *, strict: bool = False) -> list[Decimal]:
     """Extract explicit rupee amounts mentioned in prose (including Indic digits)."""
     normalized = normalize_indic_digits(text)
     amounts: list[Decimal] = []
     for m in _RUPEE_MENTION_RE.finditer(normalized):
-        token = (m.group(1) or m.group(2) or "").replace(",", "").strip()
-        if not token:
-            continue
-        try:
-            d = Decimal(token)
-        except InvalidOperation:
-            continue
-        if d.is_finite():
-            amounts.append(d.quantize(Decimal("0.01")))
+        token = (m["prefix"] or m["suffix"]).replace("−", "-")
+        if m["before"]:
+            token = "-" + token.lstrip("-")
+        if strict and "," in token and not _GROUPED.fullmatch(token):
+            raise ValueError("Invalid currency grouping")
+        # Compare exact values. Rounding here can hide an altered amount.
+        amounts.append(Decimal(token.replace(",", "")))
     return amounts
 
 

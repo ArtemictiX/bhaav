@@ -356,12 +356,15 @@ def test_n2_no_raw_gstin_in_schema_quote_extract_cache_or_smoke(monkeypatch, tmp
     class _FakeDocAI:
         def extract(self, **kwargs):
             assert '"gstin":' not in kwargs["schema"]
+            assert kwargs["request_options"]["max_retries"] == 0
             return SimpleNamespace(job_id="j1", run_id="r1")
 
-        def get_status(self, job_id, run_id=None):
+        def get_status(self, job_id, run_id=None, *, request_options):
+            assert 0 < request_options["timeout_in_seconds"] <= 20
             return SimpleNamespace(status="completed")
 
-        def get_results(self, job_id, run_id=None, format="json"):
+        def get_results(self, job_id, run_id=None, format="json", *, request_options):
+            assert request_options["max_retries"] == 0
             return SimpleNamespace(
                 result={
                     "vendor_type": "garage",

@@ -24,6 +24,7 @@ from app.sarvam.rehearse import (
     step_rehearsal,
     transcribe_rehearsal_audio,
 )
+from app.sarvam.translate import SUPPORTED_LANGUAGES, translate_text
 from app.schemas import (
     AnalyzeResponse,
     AuditResult,
@@ -37,6 +38,8 @@ from app.schemas import (
     SampleMeta,
     TelemetryEvent,
     TranscribeResponse,
+    TranslateDraftRequest,
+    TranslateDraftResponse,
     VerdictSpeakRequest,
     VerdictSpeakResponse,
 )
@@ -80,9 +83,9 @@ async def validation_error(request: Request, exc: RequestValidationError) -> JSO
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().cors_origins_list,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
 )
 
 
@@ -257,7 +260,28 @@ def health() -> dict[str, object]:
         "status": "ok",
         "mode": settings.bhaav_mode,
         "key_configured": settings.key_configured,
+        "languages_count": len(SUPPORTED_LANGUAGES),
     }
+
+
+@app.get("/api/ready")
+def ready() -> dict[str, str]:
+    """Local readiness only. Health probes must never contact a paid provider."""
+    settings = get_settings()
+    if settings.bhaav_mode == "live" and not settings.key_configured:
+        raise HTTPException(503, "Live mode requires a configured provider.")
+    if settings.bhaav_mode == "live" and min(settings.max_daily_live_requests, settings.max_daily_provider_calls) <= 0:
+        raise HTTPException(503, "Live requests are disabled by the configured budget.")
+    for sample in ("synthetic_garage", "synthetic_landlord", "synthetic_contractor"):
+        for name in ("meta.json", "image.png", "preflight.json", "extract.json", "audit.json"):
+            if not (settings.samples_dir / sample / name).is_file():
+                raise HTTPException(503, "Bundled samples are incomplete.")
+    return {"status": "ready", "mode": settings.bhaav_mode}
+
+
+@app.get("/api/languages")
+def list_languages() -> list[dict[str, str]]:
+    return SUPPORTED_LANGUAGES
 
 
 @app.get("/api/samples", response_model=list[SampleMeta])
@@ -283,10 +307,10 @@ async def preflight_endpoint(
 ) -> dict[str, object]:
     if sample_id is not None:
         raise HTTPException(status_code=400, detail="Use /api/analyze for bundled samples.")
-    check_and_increment_upload(request, op="extract")
     data, _filename, mime = await _read_upload(file)
     events: list[TelemetryEvent] = []
     with live_concurrency_guard(request):
+        check_and_increment_upload(request, op="extract")
         result: PreflightResult = await run_in_threadpool(run_preflight, data, mime, sample_id=sample_id, events=events)
     return {"preflight": result.model_dump(), "telemetry": [e.model_dump() for e in events]}
 
@@ -299,11 +323,11 @@ async def extract_endpoint(
 ) -> dict[str, object]:
     if sample_id is not None:
         raise HTTPException(status_code=400, detail="Use /api/analyze for bundled samples.")
-    check_and_increment_upload(request, op="extract")
     data, filename, mime = await _read_upload(file)
     events: list[TelemetryEvent] = []
     try:
         with live_concurrency_guard(request):
+            check_and_increment_upload(request, op="extract")
             quote = await run_in_threadpool(run_extract, data, filename, mime, sample_id=sample_id, events=events)
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -319,9 +343,15 @@ def audit_endpoint(
 ) -> AuditResult:
     if sample_id is not None and sample_id not in {s.id for s in _list_sample_metas()}:
         raise HTTPException(status_code=400, detail="Unknown demo sample.")
-    check_and_increment_upload(request, action="interaction", op="llm")
     with live_concurrency_guard(request):
+        check_and_increment_upload(request, action="interaction", op="llm")
         return _run_audit_pipeline(quote, lang=lang, sample_id=sample_id)
+
+
+async def _require_connected(request: Request) -> None:
+    """Avoid starting another paid stage after the browser has left."""
+    if await request.is_disconnected():
+        raise HTTPException(status_code=499, detail="Client disconnected.")
 
 
 @app.post("/api/analyze", response_model=AnalyzeResponse)
@@ -340,7 +370,6 @@ async def analyze_endpoint(
             raise HTTPException(status_code=400, detail="Invalid sample ID.")
         if file is not None or sample_id not in {s.id for s in _list_sample_metas()}:
             raise HTTPException(status_code=400, detail="Select a single bundled sample.")
-        check_and_increment_upload(request, action="interaction")
         img_path = settings.samples_dir / sample_id / "image.png"
         if not img_path.exists():
             raise HTTPException(status_code=404, detail="Sample not found.")
@@ -348,12 +377,15 @@ async def analyze_endpoint(
         filename = f"{sample_id}.png"
         mime = "image/png"
     elif file is not None:
-        check_and_increment_upload(request, op="extract")
         data, filename, mime = await _read_upload(file)
     else:
         raise HTTPException(status_code=400, detail="Provide either a file upload or sample_id.")
 
     with live_concurrency_guard(request):
+        await _require_connected(request)
+        check_and_increment_upload(
+            request, action="interaction" if sample_id else "upload", op="extract", also=("llm",)
+        )
         preflight = await run_in_threadpool(run_preflight, data, mime, sample_id=sample_id, events=events)
         if not preflight.proceed_recommended and not force:
             return AnalyzeResponse(
@@ -364,11 +396,13 @@ async def analyze_endpoint(
                 telemetry=events,
             )
 
+        await _require_connected(request)
         try:
             quote = await run_in_threadpool(run_extract, data, filename, mime, sample_id=sample_id, events=events)
         except RuntimeError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+        await _require_connected(request)
         audit = await run_in_threadpool(_run_audit_pipeline, quote, lang=lang, sample_id=sample_id)
     all_telemetry = events + audit.telemetry
     return AnalyzeResponse(
@@ -410,19 +444,50 @@ def verdict_speak_endpoint(
     request: Request,
     req: VerdictSpeakRequest,
 ) -> VerdictSpeakResponse:
-    check_and_increment_upload(request, action="interaction", op="tts")
     math_findings, math_status = audit_math(req.quote)
     rule_findings = audit_india_rules(req.quote)
     with live_concurrency_guard(request):
+        check_and_increment_upload(
+            request, action="interaction", op="tts",
+            also=("translate",) if req.lang not in {"en-IN", "hi-IN"} else (),
+        )
         return speak_verdict(req.quote, math_findings, math_status, rule_findings, lang=req.lang)
+
+
+@app.post("/api/translate-draft", response_model=TranslateDraftResponse)
+def translate_draft_endpoint(
+    request: Request,
+    req: TranslateDraftRequest,
+) -> TranslateDraftResponse:
+    text = req.text.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Draft text cannot be empty.")
+    if len(text) > 1800:
+        raise HTTPException(status_code=400, detail="Draft text exceeds 1800 character limit.")
+    events: list[TelemetryEvent] = []
+    with live_concurrency_guard(request):
+        check_and_increment_upload(request, action="interaction", op="translate")
+        translated, src = translate_text(
+            text,
+            req.target_lang,
+            source_lang="en-IN",
+            mode="formal",
+            events=events,
+        )
+    return TranslateDraftResponse(
+        translated_text=translated,
+        target_lang=req.target_lang,
+        source=src,
+        telemetry=events,
+    )
 
 
 # --- Upgrade E: Stage 2 Spoken Pushback Rehearsal ---
 
 @app.post("/api/rehearse/start", response_model=RehearseTurnResponse)
 def rehearse_start_endpoint(request: Request, req: RehearseStartRequest) -> RehearseTurnResponse:
-    check_and_increment_upload(request, action="interaction", op="tts")
     with live_concurrency_guard(request):
+        check_and_increment_upload(request, action="interaction", op="tts" if req.generate_audio else None)
         return start_rehearsal(req)
 
 
@@ -430,8 +495,10 @@ def rehearse_start_endpoint(request: Request, req: RehearseStartRequest) -> Rehe
 def rehearse_turn_endpoint(request: Request, req: RehearseTurnRequest) -> RehearseTurnResponse:
     if not req.user_text.strip():
         raise HTTPException(status_code=400, detail="Reply text cannot be empty.")
-    check_and_increment_upload(request, action="interaction", op="llm")
     with live_concurrency_guard(request):
+        check_and_increment_upload(
+            request, action="interaction", op="llm", also=("tts",) if req.generate_audio else (),
+        )
         return step_rehearsal(req)
 
 
@@ -450,6 +517,6 @@ async def rehearse_transcribe_endpoint(
         raise HTTPException(status_code=413, detail=f"Audio exceeds {settings.max_audio_mb} MB limit.")
     if not data:
         raise HTTPException(status_code=400, detail="Empty audio clip.")
-    check_and_increment_upload(request, op="stt")
     with live_concurrency_guard(request):
+        check_and_increment_upload(request, op="stt")
         return await run_in_threadpool(transcribe_rehearsal_audio, data, "clip." + content_type.split(";")[0].split("/")[-1], content_type)

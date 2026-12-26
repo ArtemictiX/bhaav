@@ -6,9 +6,11 @@ import time
 from decimal import Decimal
 from typing import Literal
 
+from fastapi import HTTPException
+
 from app.config import get_settings
 from app.numbers import extract_currency_amounts
-from app.sarvam.client import get_client
+from app.sarvam.client import get_client, request_options, strip_json_fences
 from app.schemas import MathFinding, Question, Quote, QuoteFlag, RowFlag, TelemetryEvent
 from app.telemetry import make_event
 
@@ -40,13 +42,6 @@ def has_ungrounded_rupee_amount(text: str, allowed: set[Decimal]) -> bool:
     return any(amt not in allowed for amt in mentioned)
 
 LangCode = Literal["hi-IN", "en-IN"]
-
-
-def _strip_fences(text: str) -> str:
-    cleaned = text.strip()
-    cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"\s*```$", "", cleaned)
-    return cleaned.strip()
 
 
 def template_questions(
@@ -276,13 +271,15 @@ def generate_questions(
         )
         # Only fall back on TypeError (SDK kwarg mismatch); never silently double-bill on HTTP/network errors.
         try:
-            resp = client.chat.completions_v2(**kwargs, reasoning_effort="none")  # type: ignore[arg-type]
-        except TypeError:
-            resp = client.chat.completions_v2(**kwargs)  # type: ignore[arg-type]
+            resp = client.chat.completions_v2(**kwargs, reasoning_effort="none", request_options=request_options())  # type: ignore[arg-type]
+        except TypeError as exc:
+            if "unexpected keyword argument 'reasoning_effort'" not in str(exc):
+                raise
+            resp = client.chat.completions_v2(**kwargs, request_options=request_options())  # type: ignore[arg-type]
 
         ms = int((time.perf_counter() - t0) * 1000)
         content = resp.choices[0].message.content or "{}"  # type: ignore[union-attr]
-        parsed = json.loads(_strip_fences(content))
+        parsed = json.loads(strip_json_fences(content))
         raw_qs = parsed.get("questions", []) if isinstance(parsed, dict) else []
         questions: list[Question] = []
         for q in raw_qs[:3]:
@@ -323,6 +320,19 @@ def generate_questions(
                 )
             )
         return questions
+    except HTTPException:
+        ms = int((time.perf_counter() - t0) * 1000)
+        if events is not None:
+            events.append(
+                make_event(
+                    "Sarvam 105B",
+                    settings.llm_model,
+                    ms,
+                    source="template",
+                    note="daily provider budget reached; used template questions",
+                )
+            )
+        return template_questions(quote, math_findings, row_flags, quote_flags, lang=lang)
     except Exception as exc:
         ms = int((time.perf_counter() - t0) * 1000)
         if events is not None:

@@ -4,9 +4,11 @@ import json
 import time
 from typing import Any
 
+from fastapi import HTTPException
+
 from app.cache import cache_get, cache_set, demo_cache_key
 from app.config import get_settings
-from app.sarvam.client import get_client, to_data_uri
+from app.sarvam.client import get_client, request_options, to_data_uri
 from app.schemas import PreflightResult, TelemetryEvent
 from app.telemetry import make_event
 
@@ -147,7 +149,7 @@ def run_preflight(
             model=settings.clef_model,
             state="Uploaded document photo",
             questions=PREFLIGHT_QUESTIONS,  # type: ignore[arg-type]
-            request_options={"additional_body_parameters": {"images": [data_uri]}},
+            request_options={**request_options(), "additional_body_parameters": {"images": [data_uri]}},
         )
         ms = int((time.perf_counter() - t0) * 1000)
         dumped = resp.model_dump()
@@ -167,6 +169,8 @@ def run_preflight(
                 )
             )
         return result
+    except HTTPException:
+        raise
     except Exception as exc:
         ms = int((time.perf_counter() - t0) * 1000)
         if events is not None:

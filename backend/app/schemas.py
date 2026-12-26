@@ -62,6 +62,8 @@ class TaxLine(BaseModel, extra="forbid"):
 
 
 class QuoteTerms(BaseModel):
+    model_config = {"extra": "forbid"}
+
     warranty: str | None = None
     timeline: str | None = None
     payment: str | None = None
@@ -200,6 +202,7 @@ class WhatsAppComposer(BaseModel):
 
 
 class AuditResult(BaseModel):
+    item_sum: Decimal | None = None
     whatsapp_composer: WhatsAppComposer | None = None
     math_findings: list[MathFinding] = Field(default_factory=list)
     math_status: MathStatus = "inconclusive"
@@ -215,7 +218,7 @@ class AuditResult(BaseModel):
     whatsapp_drafts: dict[str, str] = Field(default_factory=dict)
     telemetry: list[TelemetryEvent] = Field(default_factory=list)
 
-    @field_serializer("math_discrepancy_total", "clarify_exposure_total")
+    @field_serializer("item_sum", "math_discrepancy_total", "clarify_exposure_total")
     def _ser_decimal(self, value: Decimal | None) -> str | None:
         return _fmt_decimal(value)
 
@@ -331,15 +334,42 @@ class TranscribeResponse(BaseModel):
     telemetry: list[TelemetryEvent] = Field(default_factory=list)
 
 
+SpeechLangCode = Literal[
+    "en-IN",
+    "hi-IN",
+    "bn-IN",
+    "ta-IN",
+    "te-IN",
+    "mr-IN",
+    "gu-IN",
+    "kn-IN",
+    "ml-IN",
+    "pa-IN",
+    "od-IN",
+]
+
+
 class VerdictSpeakRequest(BaseModel):
     quote: Quote
-    lang: Literal["hi-IN", "en-IN"] = "hi-IN"
+    lang: SpeechLangCode = "hi-IN"
 
 
 class VerdictSpeakResponse(BaseModel):
     script: str
-    lang: Literal["hi-IN", "en-IN"] = "hi-IN"
+    lang: SpeechLangCode = "hi-IN"
     audio_base64: str | None = None
     audio_mime: str | None = None
+    source: str = "fixture"
+    telemetry: list[TelemetryEvent] = Field(default_factory=list)
+
+
+class TranslateDraftRequest(BaseModel):
+    text: str
+    target_lang: SpeechLangCode
+
+
+class TranslateDraftResponse(BaseModel):
+    translated_text: str
+    target_lang: SpeechLangCode
     source: str = "fixture"
     telemetry: list[TelemetryEvent] = Field(default_factory=list)

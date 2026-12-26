@@ -4,14 +4,8 @@ import unicodedata
 from decimal import ROUND_HALF_UP, Decimal
 
 from app.math_engine import _mismatch
+from app.numbers import quantize_inr as _q
 from app.schemas import CompareResult, DiffFinding, LineItem, Quote
-
-CENT = Decimal("0.01")
-
-
-
-def _q(val: Decimal) -> Decimal:
-    return val.quantize(CENT, rounding=ROUND_HALF_UP)
 
 
 def _percent(delta: Decimal, base: Decimal) -> Decimal | None:

@@ -6,13 +6,8 @@ from collections import defaultdict
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
 
+from app.numbers import quantize_inr as _q
 from app.schemas import MathFinding, MathStatus, Quote, RowFlag, RuleFinding
-
-CENT = Decimal("0.01")
-
-
-def _q(val: Decimal) -> Decimal:
-    return val.quantize(CENT, rounding=ROUND_HALF_UP)
 
 
 def _mismatch(expected: Decimal, actual: Decimal) -> bool:
@@ -349,6 +344,10 @@ def subtotal_conflicts_with_matching_total(quote: Quote, findings: list[MathFind
 
 
 def audit_totals(quote: Quote, findings: list[MathFinding], flags: list[RowFlag]) -> dict[str, Any]:
+    items = [i for i in quote.line_items if i.item_type not in {"tax", "discount"}]
+    item_sum = None
+    if items and all(i.readable and i.amount is not None for i in items):
+        item_sum = sum((_q(i.amount) for i in items if i.amount is not None), Decimal("0.00"))
     # Magnitudes of failed checks, not a prediction of savings.
     # Withhold a combined rupee total when multiple dependent stages conflict (e.g. subtotal + total).
     red_with_delta = [f for f in findings if f.severity == "red" and f.delta is not None]
@@ -367,6 +366,7 @@ def audit_totals(quote: Quote, findings: list[MathFinding], flags: list[RowFlag]
 
     flagged = {f.row_id for f in flags if f.label not in {"clear", "abstain", "unreadable", "math_mismatch"}}
     return {
+        "item_sum": item_sum,
         "math_discrepancy_total": math_discrepancy_total,
         "math_discrepancy_conflict": math_discrepancy_conflict,
         "clarify_exposure_total": sum(

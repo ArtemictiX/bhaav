@@ -9,6 +9,7 @@ VISION_EXTRACT_INR_PER_PAGE = 1.0
 VISION_DIGITISE_INR_PER_PAGE = 0.5
 BULBUL_V4_FLASH_INR_PER_1K_CHARS = 2.0
 BULBUL_V3_INR_PER_1K_CHARS = 3.0
+MAYURA_INR_PER_1K_CHARS = 5.0
 SAARAS_INR_PER_MIN = 0.49
 
 
@@ -30,6 +31,8 @@ def estimate_cost_inr(
     if "bulbul" in m and chars:
         rate = BULBUL_V4_FLASH_INR_PER_1K_CHARS if "v4" in m else BULBUL_V3_INR_PER_1K_CHARS
         return round((chars / 1000.0) * rate, 5)
+    if ("mayura" in m or "translate" in m) and chars:
+        return round((chars / 1000.0) * MAYURA_INR_PER_1K_CHARS, 5)
     if "saaras" in m and audio_secs:
         return round((audio_secs / 60.0) * SAARAS_INR_PER_MIN, 5)
     return None

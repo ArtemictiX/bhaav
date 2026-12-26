@@ -6,6 +6,7 @@ Usage (from backend/):
   uv run python scripts/smoke_test.py --layer llm
   uv run python scripts/smoke_test.py --layer tts
   uv run python scripts/smoke_test.py --layer stt
+  uv run python scripts/smoke_test.py --layer translate
   uv run python scripts/smoke_test.py --layer rehearse
   uv run python scripts/smoke_test.py --layer extract
   uv run python scripts/smoke_test.py --layer all
@@ -467,11 +468,36 @@ def test_rehearse() -> None:
         sys.exit(1)
 
 
+def test_translate() -> None:
+    from app.sarvam.translate import translate_text
+
+    sample = "On this ₹18880 estimate, we found a ₹400 arithmetic discrepancy. Please share an itemized breakup."
+    t0 = time.perf_counter()
+    events: list = []
+    translated, src = translate_text(sample, "bn-IN", source_lang="en-IN", events=events)
+    ms = int((time.perf_counter() - t0) * 1000)
+    out = _save_raw(
+        "translate",
+        {
+            "source": src,
+            "ms": ms,
+            "target_lang": "bn-IN",
+            "input": sample,
+            "translated": translated,
+            "telemetry": [_dump(e) for e in events],
+        },
+    )
+    print(f"[translate] {src} OK in {ms} ms -> bn-IN | {out}")
+    if src != "live":
+        print("ERROR: Translation smoke test did not return live Mayura output.")
+        sys.exit(1)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--layer",
-        choices=["clef", "extract", "prism", "llm", "tts", "stt", "rehearse", "all"],
+        choices=["clef", "extract", "prism", "llm", "tts", "stt", "translate", "rehearse", "all"],
         required=True,
     )
     args = parser.parse_args()
@@ -491,7 +517,11 @@ def main() -> None:
         from make_synthetic_sample import build_all_samples
         build_all_samples()
 
-    order = ["clef", "prism", "llm", "tts", "stt", "rehearse", "extract"] if args.layer == "all" else [args.layer]
+    order = (
+        ["clef", "prism", "llm", "tts", "stt", "translate", "rehearse", "extract"]
+        if args.layer == "all"
+        else [args.layer]
+    )
     runners = {
         "clef": test_clef,
         "extract": test_extract,
@@ -499,6 +529,7 @@ def main() -> None:
         "llm": test_llm,
         "tts": test_tts,
         "stt": test_stt,
+        "translate": test_translate,
         "rehearse": test_rehearse,
     }
     for name in order:

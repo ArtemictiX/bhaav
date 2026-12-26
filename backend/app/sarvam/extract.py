@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import time
 from typing import Any
 
+import httpx
+from fastapi import HTTPException
+
 from app.cache import cache_get, cache_set, demo_cache_key
 from app.config import get_settings
 from app.numbers import parse_inr, parse_percent, parse_quantity
-from app.sarvam.client import get_client
+from app.sarvam.client import get_client, request_options
 from app.schemas import ItemType, LineItem, Quote, QuoteTerms, TaxLine, TelemetryEvent, VendorType
 from app.telemetry import make_event
 
@@ -100,32 +104,43 @@ def infer_item_type(description: str, raw_text: str | None = None) -> ItemType:
     return "unknown"
 
 
+def _valid_box(raw: Any) -> list[float] | None:
+    if not isinstance(raw, list) or len(raw) != 4:
+        return None
+    if not all(type(v) in (float, int) and 0 <= v <= 1 for v in raw):
+        return None
+    x1, y1, x2, y2 = [round(float(v), 4) for v in raw]
+    return [x1, y1, x2, y2] if x1 < x2 and y1 < y2 else None
+
+
 def _extract_row_annotation(ann_entry: Any) -> tuple[float | None, list[float] | None]:
-    """Parse Sarvam Document AI Extract per-row annotation for confidence and normalized bbox."""
+    """Parse Sarvam Document AI Extract per-row annotation for confidence and normalized bbox.
+
+    Prefers tight per-field `bbox_norm` boxes over coarse table-wide `region_norm` boxes so
+    a single line item never expands to cover the entire table.
+    """
     if not isinstance(ann_entry, dict):
         return None, None
 
     confs: list[float] = []
-    boxes: list[list[float]] = []
+    tight_boxes: list[list[float]] = []
+    fallback_boxes: list[list[float]] = []
 
     def _visit(node: Any) -> None:
         if not isinstance(node, dict):
             return
         conf = node.get("confidence")
-        if isinstance(conf, (int, float)) and not isinstance(conf, bool):
+        if isinstance(conf, (int, float)) and not isinstance(conf, bool) and math.isfinite(conf):
             confs.append(max(0.0, min(1.0, float(conf))))
         sources = node.get("sources")
         if isinstance(sources, list):
             for src in sources:
                 if not isinstance(src, dict):
                     continue
-                raw_box = src.get("bbox_norm") or src.get("region_norm")
-                if (
-                    isinstance(raw_box, list)
-                    and len(raw_box) == 4
-                    and all(isinstance(v, (int, float)) for v in raw_box)
-                ):
-                    boxes.append([max(0.0, min(1.0, float(v))) for v in raw_box])
+                if tight := _valid_box(src.get("bbox_norm")):
+                    tight_boxes.append(tight)
+                elif coarse := _valid_box(src.get("region_norm")):
+                    fallback_boxes.append(coarse)
 
     if "confidence" in ann_entry or "sources" in ann_entry:
         _visit(ann_entry)
@@ -134,13 +149,14 @@ def _extract_row_annotation(ann_entry: Any) -> tuple[float | None, list[float] |
             _visit(ann_entry[field])
 
     confidence = round(min(confs), 3) if confs else None
+    chosen = tight_boxes if tight_boxes else fallback_boxes
     bbox: list[float] | None = None
-    if boxes:
+    if chosen:
         bbox = [
-            round(min(b[0] for b in boxes), 4),
-            round(min(b[1] for b in boxes), 4),
-            round(max(b[2] for b in boxes), 4),
-            round(max(b[3] for b in boxes), 4),
+            round(min(b[0] for b in chosen), 4),
+            round(min(b[1] for b in chosen), 4),
+            round(max(b[2] for b in chosen), 4),
+            round(max(b[3] for b in chosen), 4),
         ]
     return confidence, bbox
 
@@ -155,9 +171,15 @@ _PRIVATE_KEYS = {key.replace("_", "") for key in _PII_KEYS} | {
     "bankaccountnumber", "registrationnumber", "vehicleno", "billingaddress",
     "shippingaddress", "customerphone", "vendorphone", "upiid", "pan", "aadhaar",
 }
+_RTO_PREFIXES = (
+    "AN|AP|AR|AS|BR|CG|CH|DD|DL|DN|GA|GJ|HP|HR|JH|JK|KA|KL|LA|LD|"
+    "MH|ML|MN|MP|MZ|NL|OD|OR|PB|PY|RJ|SK|TG|TN|TR|TS|UK|UP|WB|BH"
+)
 _CONTACT = re.compile(
     r"(?<![\w.+-])[\w.+-]+@[\w.-]+|(?<!\w)(?:\+91[ -]?)?[6-9]\d{4}[ -]?\d{5}(?!\w)"
-    r"|\b[A-Z]{2}[ -]?\d{2}[ -]?[A-Z]{1,3}[ -]?\d{4}\b", re.I | re.ASCII
+    r"|\b\d{2}[ -]?BH[ -]?\d{4}[ -]?[A-Z]{2}\b"
+    rf"|\b(?:{_RTO_PREFIXES})[ -]?\d{{2}}[ -]?[A-Z]{{1,3}}[ -]?\d{{4}}\b",
+    re.I | re.ASCII,
 )
 _NUMERIC_FIELDS = {"quantity", "rate", "amount", "subtotal", "total", "discount", "taxable_base", "rate_percent"}
 
@@ -307,6 +329,7 @@ def run_extract(
     try:
         # Leave model omitted per sarvamai SDK spec (default sarvam-vision-v1; passing "sarvam-vision" returns 400 MODEL_INVALID).
         job = client.doc_ai.extract(
+            request_options=request_options(),
             file=[("document." + mime_type.split("/")[-1], image_bytes, mime_type)],
             schema=json.dumps(EXTRACT_SCHEMA),
             output_format="json",
@@ -322,16 +345,24 @@ def run_extract(
         status_resp = None
         while time.perf_counter() < deadline:
             time.sleep(1.5)
-            status_resp = client.doc_ai.get_status(job.job_id, run_id=job.run_id)
+            status_resp = client.doc_ai.get_status(
+                job.job_id, run_id=job.run_id, request_options=request_options(submission=False)
+            )
             if status_resp.status in {"completed", "partially_completed", "failed", "rejected"}:
                 break
+        else:
+            raise TimeoutError("Document polling deadline reached")
 
         if status_resp is None or status_resp.status not in {"completed", "partially_completed"}:
             reason = status_resp.status if status_resp else "timeout"
             raise RuntimeError(f"Sarvam Document AI Extract did not complete (status={reason}).")
 
-        results = client.doc_ai.get_results(job.job_id, run_id=job.run_id, format="json")
-    except RuntimeError:
+        results = client.doc_ai.get_results(
+            job.job_id, run_id=job.run_id, format="json", request_options=request_options(submission=False)
+        )
+    except (TimeoutError, httpx.TimeoutException):
+        raise HTTPException(504, "Document processing timed out. You can enter the rows manually.") from None
+    except (RuntimeError, HTTPException):
         raise
     except Exception as exc:
         code = None

@@ -1,7 +1,27 @@
 from decimal import Decimal
 
-from app.math_engine import audit_math
+from app.math_engine import audit_math, audit_totals
 from app.schemas import LineItem, Quote, TaxLine
+
+
+def test_manual_item_sum_excludes_tax_and_discount():
+    q = Quote(vendor_type="other", line_items=[
+        LineItem(id="r1", description="Repair", amount=Decimal("100.05")),
+        LineItem(id="r2", description="Tax", item_type="tax", amount=Decimal("10")),
+        LineItem(id="r3", description="Discount", item_type="discount", amount=Decimal("5")),
+    ])
+    assert audit_totals(q, [], [])["item_sum"] == Decimal("100.05")
+
+
+def test_no_partial_item_sum():
+    q = Quote(vendor_type="other", line_items=[])
+    assert audit_totals(q, [], [])["item_sum"] is None
+    q.line_items.append(LineItem(id="r1", description="Repair", amount=Decimal("100")))
+    q.line_items.append(LineItem(id="r2", description="Unknown", amount=None))
+    assert audit_totals(q, [], [])["item_sum"] is None
+    q.line_items[1].amount = Decimal("25")
+    q.line_items[1].readable = False
+    assert audit_totals(q, [], [])["item_sum"] is None
 
 
 def test_canonical_demo_quote_subtotal_mismatch():
