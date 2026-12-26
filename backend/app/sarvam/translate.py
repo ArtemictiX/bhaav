@@ -82,16 +82,17 @@ def translate_text(
         if len(cleaned) > 1800:
             raise ValueError("Translation would truncate the verified text")
         expected_amounts = extract_currency_amounts(cleaned, strict=True)
-        # Spell out the unit for speech, but compare against the original ledger text.
+        # Symbol-only Punjabi drafts lost a figure, and Tamil split trailing paise.
+        # Expand the input once, then validate against the original monetary values.
         payload = cleaned
-        if spoken_verdict and source_lang == "en-IN":
+        if source_lang == "en-IN" and (spoken_verdict or target_lang in {"pa-IN", "ta-IN"}):
             payload = re.sub(
                 r"(-?)₹(-?\d+(?:,\d+)*(?:\.\d+)?)",
-                lambda m: f"{m[1]}{m[2]} rupees",
+                lambda m: f"{m[1]}{m[2] if spoken_verdict else m[2].removesuffix('.00')} rupees",
                 cleaned,
             )
             if len(payload) > 1800 or extract_currency_amounts(payload, strict=True) != expected_amounts:
-                raise ValueError("Unsafe spoken currency expansion")
+                raise ValueError("Unsafe currency expansion")
         client = get_client()
         kwargs = dict(
             input=payload,
@@ -113,6 +114,8 @@ def translate_text(
         translated = (getattr(resp, "translated_text", None) or "").strip()
         if not translated:
             raise ValueError("Empty translation returned")
+        if expected_amounts and re.search(r"\d(?:\.\s+|\s+\.\s*)\d{2}(?!\d)", translated):
+            raise ValueError("Ambiguous split decimal in translation")
 
         # Deterministic numeric guard: every verified rupee figure must be preserved with exact multiplicity
         # (multiset comparison allows natural SOV clause reordering across Indian languages).

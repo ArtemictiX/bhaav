@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     samvaad_enabled: bool = False
     samvaad_session_limit: int = 0
     samvaad_ledger: Path | None = None
+    content_studio_enabled: bool = False
     bhaav_mode: Literal["fixture", "live"] = "fixture"
 
     prism_model: str = "sarvam-prism"
@@ -44,6 +45,7 @@ class Settings(BaseSettings):
     max_daily_tts_requests: int = 80
     max_daily_stt_requests: int = 60
     max_daily_translate_requests: int = 120
+    max_daily_embeddings_requests: int = 80
     max_concurrent_live_per_ip: int = 2
     max_upload_mb: int = 8
     max_audio_mb: int = 2

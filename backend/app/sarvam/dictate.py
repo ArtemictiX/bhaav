@@ -20,22 +20,22 @@ from app.telemetry import make_event
 
 MAX_DICTATED_ITEMS = 20
 
-# Split clauses on commas followed by whitespace (preserving Indian comma-grouped numbers like 1,200),
-# semicolons, newlines, or English/Hindi conjunctions.
-_CLAUSE_SPLIT_RE = re.compile(
-    r"(?:,\s+|;\s*|\n+|\s+(?:and|aur|और)\s+)",
+# Preserve compound names ("pick and drop") unless a figure precedes the join.
+_CLAUSE_SPLIT_RE = re.compile(r",(?!\d)|[;\n।]+")
+_JOIN = re.compile(
+    r"\s+(?:and|aur|और|आणि|এবং|আর|மற்றும்|మరియు|અને|ಮತ್ತು|കൂടാതെ|ਅਤੇ|ଏବଂ)\s+",
     re.IGNORECASE,
 )
 
 # Match a standalone rupee/numeric figure inside a clause (optionally prefixed/suffixed with currency unit).
 _AMOUNT_TOKEN_RE = re.compile(
-    r"(?i)(?:₹|rs\.?|inr|rupees?|रुपये|रुपए|रु\.)?\s*"
-    r"([-+]?\d[\d,]*(?:\.\d{1,2})?)"
-    r"\s*(?:₹|rs\.?|inr|rupees?|रुपये|रुपए|रु\.)?"
+    r"(?i)(?:₹|(?<!\w)(?:rs\.?|inr|rupees?|रुपये|रुपए|रु\.))?\s*"
+    r"([-+]?\d[\d,]*(?:\.\d+)?)"
+    r"\s*(?:₹|rs\.?(?![a-z])|inr\b|rupees?\b|रुपये|रुपए|रु\.|টাকা|ரூபாய்|రూపాయలు|રૂપિયા|ರೂಪಾಯಿ|രൂപ|ਰੁਪਏ|ଟଙ୍କା)?"
 )
 
 _TRAILING_UNIT_NOISE_RE = re.compile(
-    r"(?i)(?:\b(?:rs|inr|rupees?|for|ka|ke|ki|of|at)\b|₹|रुपये|रुपए|रु\.|का|के|की|[:\-–—])+$"
+    r"(?i)(?:\b(?:rs|inr|rupees?|for|ka|ke|ki|of|at|pe|ko|mein)\b|₹|रुपये|रुपए|रु\.|টাকা|ரூபாய்|రూపాయలు|રૂપિયા|ರೂಪಾಯಿ|രൂപ|ਰੁਪਏ|ଟଙ୍କା| (?:का|के|की|को|पे)|[:\-–—])+$"
 )
 _LEADING_NOISE_RE = re.compile(r"^(?:[\d]+[.)]\s*|[-•*:]\s*)+")
 
@@ -64,8 +64,20 @@ def parse_dictated_lines(text: str) -> list[DictatedItem]:
     sanitized = str(strip_pii_fields(text or "")).strip()
     if not sanitized:
         return []
-    normalized = normalize_indic_digits(sanitized)
-    raw_clauses = [c.strip(" .") for c in _CLAUSE_SPLIT_RE.split(normalized) if c and c.strip(" .")]
+    normalized = normalize_indic_digits(sanitized).replace("−", "-")
+    raw_clauses = []
+    for line in _CLAUSE_SPLIT_RE.split(normalized):
+        start = 0
+        for join in _JOIN.finditer(line):
+            if re.search(r"\d", line[start:join.start()]):
+                raw_clauses.append(line[start:join.start()].strip())
+                start = join.end()
+        if tail := line[start:].strip(" .\r"):
+            raw_clauses.append(tail)
+    if len(raw_clauses) > MAX_DICTATED_ITEMS:
+        # Never present a silently truncated bill as a complete draft.
+        return [DictatedItem(description="", amount=None, needs_review=True,
+                             raw_clause="Split this entry into groups of 20 items or fewer.")]
     items: list[DictatedItem] = []
 
     for clause in raw_clauses[:MAX_DICTATED_ITEMS]:
@@ -75,16 +87,34 @@ def parse_dictated_lines(text: str) -> list[DictatedItem]:
         desc = clause
 
         if matches:
-            # Prefer the last numeric token in a spoken clause ("2 brake pads 1,200" -> 1,200).
+            # A quantity, model number or two prices require an explicit choice.
             chosen = matches[-1]
             raw_num = chosen.group(1)
             parsed = parse_inr(raw_num)
-            if parsed is not None and parsed >= 0:
+            ambiguous = (
+                len(matches) != 1 or re.search(r"[-–—]\s*(?:₹|rs\.?|inr)?\s*$", clause[:chosen.start()], re.I)
+                or re.search(
+                    r"[%()]|(?:^|\s)(?:refund|credit|discount|off)\b"
+                    r"|(?:^|\s)(?:छूट|डिस्काउंट|कटौती|தள்ளுபடி|கழிவு|ছাড়|తగ్గింపు)(?=\s|$|[.,;:₹\d])",
+                    clause,
+                    re.I,
+                )
+                or re.search(
+                    r"\d\s*(?:kg|km|ml|m|cm|mm|l|ltrs?|litres?|liters?|metres?|meters?|pcs?|nos?|units?|sq\.?\s*ft|sqft|hrs?|hours?|mins?|days?|months?|years?)\b"
+                    r"|\d\s*(?:किलो|लीटर|मीटर|घंटे|மீட்டர்|லிட்டர்|கிலோ|মিটার|লিটার|কিলো|మీటర్లు|లీటర్లు|ಕಿಲೋ|ಮೀಟರ್|ಲೀಟರ್|મીટર|લિટર|മീറ്റർ|ലിറ്റർ|ਮੀਟਰ|ਲੀਟਰ|ମିଟର|ଲିଟର)(?=\s|$|[.,;:])",
+                    clause,
+                    re.I,
+                )
+                or re.search(r"\d\.\d{3,}", raw_num)
+                or (chosen.start() and clause[chosen.start()-1].isalpha() and clause[chosen.start()].isdigit())
+            )
+            if parsed is not None and 0 <= parsed < 1_000_000_000 and not ambiguous:
                 amount = quantize_inr(parsed)
             else:
                 amount = None
                 needs_review = True
-            desc = (clause[: chosen.start()] + " " + clause[chosen.end() :]).strip()
+            if amount is not None:
+                desc = (clause[: chosen.start()] + " " + clause[chosen.end() :]).strip()
         else:
             needs_review = True
 
@@ -166,7 +196,7 @@ def dictate_line_items(
         kwargs: dict = {
             "file": (filename, audio_bytes, mime_type),
             "mode": "codemix",
-            "vocabulary": {"terms": _DICTATE_VOCABULARY},
+            "vocabulary": [{"word": term} for term in _DICTATE_VOCABULARY],
             "request_options": request_options(),
         }
         if lang and lang != "unknown":

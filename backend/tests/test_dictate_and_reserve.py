@@ -117,6 +117,10 @@ def test_dictate_live_mocked_sdk_and_http_exception_handling(monkeypatch):
 
     res = dictate_mod.dictate_line_items(b"fake-audio", "clip.webm", "audio/webm", lang="hi-IN")
     assert res.source == "live"
+    # Dictate expects a JSON array of word entries. A terms wrapper returns HTTP 400.
+    vocabulary = sdk.dictate.transcribe.call_args.kwargs["vocabulary"]
+    assert isinstance(vocabulary, list) and {"word": "GSTIN"} in vocabulary
+    assert all(1 <= len(entry["word"]) <= 64 for entry in vocabulary)
     assert res.cleaned_text == "Clutch cable 1,200, labour 500"
     assert len(res.items) == 2
     assert res.items[0].amount == Decimal("1200.00")

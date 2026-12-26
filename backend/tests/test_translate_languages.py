@@ -228,6 +228,20 @@ def test_spoken_currency_preserves_paise_and_signed_amounts(offline_sdk):
     assert offline_sdk.text.translate.call_args.kwargs["input"] == "Total 18,880.25 rupees. Credit -400 rupees."
 
 
+@pytest.mark.parametrize("lang,unit", [("pa-IN", "ਰੁਪਏ"), ("ta-IN", "ரூபாய்")])
+def test_reply_currency_expansion_and_split_paise(offline_sdk, lang, unit):
+    original = "Total ₹16000.00, gap ₹400.00, credit -₹15.25."
+    reply = f"16000 {unit}, 400 {unit}, -15.25 {unit}."
+    offline_sdk.text.translate.return_value.translated_text = reply
+    assert translate_text(original, lang) == (reply, "live")
+    assert offline_sdk.text.translate.call_args.kwargs["input"] == (
+        "Total 16000 rupees, gap 400 rupees, credit -15.25 rupees."
+    )
+    for bad in ("₹16000, ₹400. 00, -₹15.25", "₹16000, -₹15.25"):
+        offline_sdk.text.translate.return_value.translated_text = bad
+        assert translate_text(original, lang) == (original, "abstain")
+
+
 def test_punjabi_dotted_unit_needs_exact_amounts(offline_sdk):
     source = "Estimate ₹18880. Difference ₹400."
     for unit, amount, expected in [("ਰੁ.", 400, "live"), ("ਰੁ.", 401, "abstain"), ("ਰੁਕੋ", 400, "abstain")]:
@@ -339,6 +353,22 @@ def test_recorded_garage_sample_audio_invalidates_on_verdict_template_drift(monk
     assert body["source"] == "fixture"
     assert body["audio_base64"] is None
     assert body["script"] == "Drifted verdict copy ₹18,880"
+
+
+@pytest.mark.parametrize("bad_split", ["400. 00 ரூபாய்", "400 .00 ரூபாய்", "400 . 00 ரூபாய்"])
+def test_split_decimal_variants_rejected_in_translation(offline_sdk, bad_split):
+    offline_sdk.text.translate.return_value.translated_text = f"வித்தியாசம் {bad_split}."
+    out, src = translate_text("Difference ₹400.00.", "ta-IN")
+    assert src == "abstain"
+    assert out == "Difference ₹400.00."
+
+
+def test_punjabi_and_tamil_draft_expansion_preserves_negatives_and_non_zero_paise(offline_sdk):
+    offline_sdk.text.translate.return_value.translated_text = "ਕ੍ਰੈਡਿਟ -400 ਰੁ. ਅਤੇ ਬਕਾਇਆ 15,600.50 ਰੁ."
+    out, src = translate_text("Credit -₹400.00 and balance ₹15,600.50.", "pa-IN")
+    assert src == "live"
+    assert offline_sdk.text.translate.call_args.kwargs["input"] == "Credit -400 rupees and balance 15,600.50 rupees."
+    assert "-400" in out and "15,600.50" in out
 
 
 

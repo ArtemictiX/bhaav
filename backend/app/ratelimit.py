@@ -15,7 +15,7 @@ from fastapi import HTTPException, Request
 
 from app.config import BACKEND_DIR, get_settings
 
-LiveOp = Literal["extract", "llm", "tts", "stt", "translate"]
+LiveOp = Literal["extract", "llm", "tts", "stt", "translate", "embeddings"]
 
 _counts: dict[tuple[str, str], int] = {}
 _global_live_count: int = 0
@@ -50,6 +50,7 @@ def _op_daily_limit(settings: object, op: LiveOp) -> int:
             "tts": getattr(settings, "max_daily_tts_requests", 80),
             "stt": getattr(settings, "max_daily_stt_requests", 60),
             "translate": getattr(settings, "max_daily_translate_requests", 120),
+            "embeddings": getattr(settings, "max_daily_embeddings_requests", 80),
         }[op]
     )
 

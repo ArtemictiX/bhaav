@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import unicodedata
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 
 from app.math_engine import (
     _mismatch,
@@ -133,13 +133,18 @@ def budget_preview(req: BudgetPreviewRequest) -> dict[str, str]:
     reserve = _q(req.reserve)
     spendable = _q(max(Decimal("0.00"), _q(req.target) - reserve))
     gap = _q(projected - spendable)
+    # Plan against the full written quote until a revised price exists.
+    funding_gap = max(Decimal("0.00"), _q(baseline + reserve - req.target))
+    instalments = {f"monthly_{months}": str((funding_gap / months).quantize(
+        Decimal("0.01"), rounding=ROUND_CEILING)) for months in (3, 6, 12)}
     references = ", ".join(f"{i} (₹{_q(amount)})" for i, amount in lines)
     request = (f"Could you confirm whether the following lines are optional? {references}. "
                "Please quote the revised total including tax if we leave them out. "
                "Wait for my approval before changing the work.") if lines else (
                "Please confirm the full cost including fees and tax before I decide.")
     return {"baseline": str(baseline), "selected": str(possible), "projected": str(projected),
-            "reserve": str(reserve), "spendable": str(spendable),
+            "reserve": str(reserve), "spendable": str(spendable), **instalments,
+            "funding_gap": str(funding_gap),
             "shortfall": str(max(gap, Decimal("0.00"))),
             "headroom": str(max(-gap, Decimal("0.00"))), "message": request}
 

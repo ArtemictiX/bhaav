@@ -89,11 +89,12 @@ def test_clef() -> None:
     }
 
     t0 = time.perf_counter()
+    from app.sarvam.client import request_options
     resp = client.decisions.create(
         model=settings.clef_model,
         state="Uploaded document photo",
         questions=questions,  # type: ignore[arg-type]
-        request_options={"additional_body_parameters": {"images": [data_uri]}},
+        request_options={**request_options(), "additional_body_parameters": {"images": [data_uri]}},
     )
     ms = int((time.perf_counter() - t0) * 1000)
     out = _save_raw("clef", {"source": "live", "ms": ms, "response": _dump(resp)})
@@ -137,10 +138,12 @@ def test_prism() -> None:
         },
     }
     t0 = time.perf_counter()
+    from app.sarvam.client import request_options
     resp = client.decisions.create(
         model=settings.prism_model,
         state=state,
         questions=questions,  # type: ignore[arg-type]
+        request_options=request_options(),
     )
     ms = int((time.perf_counter() - t0) * 1000)
     out = _save_raw("prism", {"source": "live", "ms": ms, "response": _dump(resp)})
@@ -187,6 +190,7 @@ def test_extract() -> None:
     }
 
     t0 = time.perf_counter()
+    from app.sarvam.client import request_options
     img_bytes = SAMPLE_IMAGE.read_bytes()
     # Leave model omitted per sarvamai SDK spec (default sarvam-vision-v1; "sarvam-vision" returns 400 MODEL_INVALID).
     job = client.doc_ai.extract(
@@ -195,6 +199,7 @@ def test_extract() -> None:
         output_format="json",
         mode="basic",
         instructions="Extract line items, taxes, totals, and terms. Set gstin_present as a boolean only; never extract GSTIN strings or PII.",
+        request_options=request_options(),
     )
     lifecycle = [{"t_ms": int((time.perf_counter() - t0) * 1000), "event": "start", "data": _dump(job)}]
 
@@ -202,7 +207,7 @@ def test_extract() -> None:
     status_resp = None
     while time.perf_counter() < deadline:
         time.sleep(2.0)
-        status_resp = client.doc_ai.get_status(job.job_id, run_id=job.run_id)
+        status_resp = client.doc_ai.get_status(job.job_id, run_id=job.run_id, request_options=request_options(submission=False))
         lifecycle.append(
             {
                 "t_ms": int((time.perf_counter() - t0) * 1000),
@@ -215,7 +220,7 @@ def test_extract() -> None:
 
     results = None
     if status_resp and status_resp.status in {"completed", "partially_completed"}:
-        results = client.doc_ai.get_results(job.job_id, run_id=job.run_id, format="json")
+        results = client.doc_ai.get_results(job.job_id, run_id=job.run_id, format="json", request_options=request_options(submission=False))
 
     ms = int((time.perf_counter() - t0) * 1000)
     out = _save_raw(
@@ -239,6 +244,7 @@ def test_llm() -> None:
         {"role": "user", "content": "Draft one polite question asking for itemization of Misc consumables ₹2,400."},
     ]
     used_reasoning_effort: Any = "none"
+    from app.sarvam.client import request_options
     t0 = time.perf_counter()
     try:
         resp = client.chat.completions_v2(
@@ -247,15 +253,19 @@ def test_llm() -> None:
             temperature=0.1,
             reasoning_effort="none",
             response_format={"type": "json_object"},
+            request_options=request_options(),
         )
-    except Exception as exc:
-        print(f"[llm] reasoning_effort='none' failed ({exc}); retrying without reasoning_effort")
+    except TypeError as exc:
+        if "reasoning_effort" not in str(exc):
+            raise
+        print(f"[llm] reasoning_effort='none' unsupported ({exc}); retrying without reasoning_effort")
         used_reasoning_effort = "omitted"
         resp = client.chat.completions_v2(
             model=settings.llm_model,
             messages=messages,  # type: ignore[arg-type]
             temperature=0.1,
             response_format={"type": "json_object"},
+            request_options=request_options(),
         )
     ms = int((time.perf_counter() - t0) * 1000)
     out = _save_raw("llm", {"source": "live", "ms": ms, "reasoning_effort_used": used_reasoning_effort, "response": _dump(resp)})
@@ -266,6 +276,7 @@ def test_tts() -> bytes:
     client = get_client()
     text = "अरे सर, इसमें ओरिजिनल पार्ट डाला है, ₹2,400 से कम नहीं हो पाएगा!"
     t0 = time.perf_counter()
+    from app.sarvam.client import request_options
     resp = client.text_to_speech.convert(
         text=text,
         language_code="hi-IN",
@@ -273,6 +284,7 @@ def test_tts() -> bytes:
         model="bulbul:v4-flash",
         enable_preprocessing=True,
         output_audio_codec="mp3",
+        request_options=request_options(),
     )
     ms = int((time.perf_counter() - t0) * 1000)
     audio_b64 = resp.audios[0] if resp.audios else ""
@@ -295,6 +307,7 @@ def test_stt() -> None:
     """Verify Saaras v4 transcription on a live synthesized Hindi+INR audio clip."""
     client = get_client()
     prompt_text = "कृपया Misc consumables ₹2,400 का आइटमाइज्ड ब्रेकअप और GSTIN बिल दे दीजिए।"
+    from app.sarvam.client import request_options
     t_gen = time.perf_counter()
     tts_resp = client.text_to_speech.convert(
         text=prompt_text,
@@ -303,6 +316,7 @@ def test_stt() -> None:
         model="bulbul:v4-flash",
         enable_preprocessing=True,
         output_audio_codec="mp3",
+        request_options=request_options(),
     )
     gen_ms = int((time.perf_counter() - t_gen) * 1000)
     audio_bytes = base64.b64decode(tts_resp.audios[0])
@@ -315,6 +329,7 @@ def test_stt() -> None:
         language_code="unknown",
         input_audio_codec="mp3",
         keyterms=BHAAV_KEYTERMS,
+        request_options=request_options(),
     )
     ms = int((time.perf_counter() - t0) * 1000)
     out = _save_raw(
@@ -493,13 +508,122 @@ def test_translate() -> None:
         sys.exit(1)
 
 
+def test_dictate() -> None:
+    from app.sarvam.dictate import dictate_line_items
+
+    clip_path = get_settings().samples_dir / "synthetic_garage" / "verdicts" / "hi-IN.mp3"
+    if not clip_path.is_file():
+        print("ERROR: Bundled synthetic garage hi-IN.mp3 clip not found.")
+        sys.exit(2)
+    raw = clip_path.read_bytes()
+    res = dictate_line_items(raw, "synthetic_hi.mp3", "audio/mpeg", lang="hi-IN")
+    out = _save_raw("dictate", res.model_dump(mode="json"))
+    print(f"[dictate] {res.source} OK chars={len(res.cleaned_text)} rows={len(res.items)} -> {out}")
+    if res.source != "live" or not (res.cleaned_text.strip() or res.transcript.strip()):
+        print("ERROR: Dictate transcription smoke test did not return non-empty live transcript.")
+        sys.exit(1)
+
+
+def test_token_factory() -> None:
+    from app.sarvam.token_factory import suggest_compare_matches
+    from app.schemas import CompareMatchRequest
+
+    req = CompareMatchRequest.model_validate({
+        "revision": "smoke-tf-1",
+        "estimate_rows": [
+            {"id": "e1", "description": "मज़दूरी और फिटिंग"},
+            {"id": "e2", "description": "Engine oil change"},
+        ],
+        "final_rows": [
+            {"id": "f1", "description": "Labour and fitting charges"},
+            {"id": "f2", "description": "Synthetic engine oil"},
+        ],
+    })
+    res = suggest_compare_matches(req)
+    out = _save_raw("token_factory", res.model_dump(mode="json"))
+    by_est = {m.estimate_row_id: m for m in res.matches}
+    matched_semantic = (
+        "e1" in by_est and by_est["e1"].final_row_id == "f1" and not by_est["e1"].ambiguous
+        and "e2" in by_est and by_est["e2"].final_row_id == "f2" and not by_est["e2"].ambiguous
+    )
+    print(f"[token_factory] {res.source} OK matches={len(res.matches)} semantic={matched_semantic} -> {out}")
+    if res.source != "live" or not matched_semantic:
+        print("ERROR: Token Factory embeddings smoke test did not match Hindi e1->f1 and e2->f2 cleanly.")
+        sys.exit(1)
+
+
+def test_content_studio(
+    ref_audio_path: str | None,
+    confirmed_own_voice: bool,
+    confirm_script_sha256: str | None = None,
+) -> None:
+    import hashlib
+    from app.sarvam.content_studio import (
+        MAX_DECODED_AUDIO_BYTES,
+        consent_binding_hash,
+        preview_family_voice_script,
+        synthesize_family_voice,
+    )
+    from app.schemas import FamilyVoiceRequest, Quote
+
+    quote = Quote.model_validate({
+        "vendor_type": "garage",
+        "line_items": [{"id": "r1", "description": "Engine oil", "amount": "2000.00"}],
+        "subtotal_stated": "2000.00",
+        "total_stated": "2000.00",
+    })
+    prev = preview_family_voice_script(quote, "en-IN")
+    print(f"[content_studio] Preview script: {prev.script}")
+    print(f"[content_studio] Preview script SHA-256: {prev.script_sha256}")
+
+    if not ref_audio_path or not confirmed_own_voice or confirm_script_sha256 != prev.script_sha256:
+        print(
+            "ERROR: --layer content_studio requires --ref-audio <mono-16bit.wav>, "
+            "--i-confirm-own-voice, AND --confirm-script-sha256 matching the preview hash above."
+        )
+        sys.exit(2)
+    p = Path(ref_audio_path)
+    if not p.is_file() or p.suffix.lower() != ".wav":
+        print("ERROR: --ref-audio must be an existing mono 16-bit PCM .wav file.")
+        sys.exit(2)
+    if p.stat().st_size > MAX_DECODED_AUDIO_BYTES:
+        print(f"ERROR: --ref-audio exceeds {MAX_DECODED_AUDIO_BYTES // 1024} KiB limit.")
+        sys.exit(2)
+    raw = p.read_bytes()
+    binding = consent_binding_hash("en-IN", prev.script_sha256, hashlib.sha256(raw).hexdigest())
+    req = FamilyVoiceRequest(
+        quote=quote,
+        lang="en-IN",
+        consent_own_voice=True,
+        consent_statement_sha256=binding,
+        challenge_id=prev.challenge_id,
+        audio_mime="audio/wav",
+        audio_base64=base64.b64encode(raw).decode("ascii"),
+    )
+    res = synthesize_family_voice(req)
+    out = _save_raw("content_studio", {"lang": res.lang, "source": res.source, "audio_bytes": len(base64.b64decode(res.audio_base64))})
+    print(f"[content_studio] {res.source} OK -> {out}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--layer",
-        choices=["clef", "extract", "prism", "llm", "tts", "stt", "translate", "rehearse", "all"],
+        choices=[
+            "clef", "extract", "prism", "llm", "tts", "stt", "translate",
+            "rehearse", "dictate", "token_factory", "content_studio", "all",
+        ],
         required=True,
     )
+    parser.add_argument(
+        "--max-calls",
+        type=int,
+        default=12,
+        help="Per-run CLI provider-submission ceiling (separate from any cumulative SQLite PROVIDER_CALL_LEDGER cap; default: 12).",
+    )
+    parser.add_argument("--ref-audio", default=None, help="Own-voice mono 16-bit PCM WAV path for --layer content_studio only.")
+    parser.add_argument("--i-confirm-own-voice", action="store_true", help="Required affirmative consent flag for --layer content_studio.")
+    parser.add_argument("--confirm-script-sha256", default=None, help="Exact SHA-256 of previewed script for --layer content_studio.")
     args = parser.parse_args()
 
     settings = get_settings()
@@ -512,6 +636,16 @@ def main() -> None:
             "Set BHAAV_MODE=live before running live smoke tests."
         )
         sys.exit(2)
+    if args.max_calls <= 0:
+        print("ERROR: --max-calls must be positive.")
+        sys.exit(2)
+
+    # Independent CLI spending guard: activate a route-equivalent deadline + strict call ceiling so
+    # provider_timeout() enforces --max-calls even outside an HTTP request.
+    from app import ratelimit
+    ratelimit.reset_rate_limits()
+    settings.max_daily_provider_calls = min(settings.max_daily_provider_calls, args.max_calls)
+    token = ratelimit._deadline.set(ratelimit.monotonic() + 300.0)
 
     if not SAMPLE_IMAGE.exists():
         from make_synthetic_sample import build_all_samples
@@ -531,9 +665,15 @@ def main() -> None:
         "stt": test_stt,
         "translate": test_translate,
         "rehearse": test_rehearse,
+        "dictate": test_dictate,
+        "token_factory": test_token_factory,
+        "content_studio": lambda: test_content_studio(args.ref_audio, args.i_confirm_own_voice, args.confirm_script_sha256),
     }
-    for name in order:
-        runners[name]()
+    try:
+        for name in order:
+            runners[name]()
+    finally:
+        ratelimit._deadline.reset(token)
 
 
 if __name__ == "__main__":

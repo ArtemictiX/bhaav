@@ -3,7 +3,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, BeforeValidator, Field, field_serializer, model_validator
+from pydantic import BaseModel, BeforeValidator, Field, StrictBool, field_serializer, model_validator
 
 from app.numbers import parse_inr
 
@@ -422,4 +422,80 @@ class TranslateDraftResponse(BaseModel):
     translated_text: str
     target_lang: SpeechLangCode
     source: str = "fixture"
+    telemetry: list[TelemetryEvent] = Field(default_factory=list)
+
+
+# --- Token Factory: Advisory Cross-Language Compare Row Matcher ---
+
+class MatchRowInput(BaseModel, extra="forbid"):
+    id: str = Field(min_length=1, max_length=40)
+    description: str = Field(min_length=1, max_length=160)
+    unit: str | None = Field(default=None, max_length=24)
+    quantity: LedgerNumber | None = None
+
+
+class CompareMatchRequest(BaseModel, extra="forbid"):
+    revision: str = Field(min_length=1, max_length=64)
+    estimate_rows: list[MatchRowInput] = Field(default_factory=list, max_length=25)
+    final_rows: list[MatchRowInput] = Field(default_factory=list, max_length=25)
+
+
+class MatchAlternative(BaseModel):
+    final_row_id: str
+    similarity: float
+
+
+class SuggestedRowMatch(BaseModel):
+    estimate_row_id: str
+    final_row_id: str
+    similarity: float
+    ambiguous: bool = False
+    alternatives: list[MatchAlternative] = Field(default_factory=list)
+
+
+class CompareMatchResponse(BaseModel):
+    revision: str
+    source: Literal["live", "fixture", "abstain"] = "fixture"
+    model: str
+    note: str
+    matches: list[SuggestedRowMatch] = Field(default_factory=list)
+    skipped_row_ids: list[str] = Field(default_factory=list)
+    telemetry: list[TelemetryEvent] = Field(default_factory=list)
+
+
+# --- Content Studio: Controlled Zero-Shot Self-Voice Verdict Pilot ---
+
+class FamilyVoicePreviewRequest(BaseModel, extra="forbid"):
+    quote: Quote
+    lang: SpeechLangCode = "hi-IN"
+
+
+class FamilyVoicePreviewResponse(BaseModel):
+    script: str
+    script_sha256: str
+    challenge_id: str | None = None
+    lang: SpeechLangCode
+    requested_lang: SpeechLangCode
+    live_enabled: bool = False
+    privacy_notice: str
+    telemetry: list[TelemetryEvent] = Field(default_factory=list)
+
+
+class FamilyVoiceRequest(BaseModel, extra="forbid"):
+    quote: Quote
+    lang: Literal["en-IN", "hi-IN"] = "hi-IN"
+    consent_own_voice: StrictBool
+    consent_statement_sha256: str = Field(min_length=64, max_length=64, pattern=r"^[0-9a-fA-F]{64}$")
+    challenge_id: str = Field(min_length=16, max_length=64)
+    audio_mime: Literal["audio/wav", "audio/x-wav"]
+    audio_base64: str = Field(min_length=16, max_length=960_000)
+
+
+class FamilyVoiceResponse(BaseModel):
+    script: str
+    lang: Literal["en-IN", "hi-IN"]
+    audio_base64: str
+    audio_mime: str = "audio/mpeg"
+    source: Literal["live"] = "live"
+    privacy_notice: str
     telemetry: list[TelemetryEvent] = Field(default_factory=list)

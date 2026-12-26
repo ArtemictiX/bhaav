@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import json
+from ipaddress import ip_address
 from typing import Any, Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
+from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from app.config import get_settings
@@ -17,9 +19,16 @@ from app.schemas import BudgetPreviewRequest, ServiceRequest
 from app.india_rules import audit_india_rules
 from app.math_engine import audit_math, audit_totals, build_verdict_text
 from app.ratelimit import check_and_increment_upload, live_concurrency_guard
+from app.sarvam.content_studio import (
+    MAX_FAMILY_VOICE_BODY_BYTES,
+    content_studio_live_available,
+    preview_family_voice_script,
+    synthesize_family_voice,
+)
 from app.sarvam.decisions import audit_quote_with_prism, map_decisions_to_flags
 from app.sarvam.dictate import DEFAULT_FIXTURE_SAMPLE, dictate_line_items
 from app.sarvam.extract import run_extract
+from app.sarvam.token_factory import suggest_compare_matches
 from app.sarvam.voice_agent import CallRequest, CallScript, practice_call
 from app.sarvam.samvaad import router as samvaad_router, voice_available
 from app.sarvam.preflight import run_preflight
@@ -34,9 +43,14 @@ from app.sarvam.translate import SUPPORTED_LANGUAGES, translate_text
 from app.schemas import (
     AnalyzeResponse,
     AuditResult,
+    CompareMatchRequest,
+    CompareMatchResponse,
     CompareRequest,
     CompareResult,
     DictateItemsResponse,
+    FamilyVoicePreviewRequest,
+    FamilyVoicePreviewResponse,
+    FamilyVoiceRequest,
     PreflightResult,
     Quote,
     RehearseStartRequest,
@@ -87,7 +101,7 @@ async def validation_error(request: Request, exc: RequestValidationError) -> JSO
             message = "Use quantity instead of qty." if loc[-1] == "qty" else "Unknown field. Check the quote schema."
             loc.pop()
         detail.append({"type": error["type"], "loc": loc, "msg": message})
-    return JSONResponse(status_code=422, content={"detail": detail})
+    return JSONResponse(status_code=422, content={"detail": detail}, headers={"Cache-Control": "no-store"})
 
 app.add_middleware(
     CORSMiddleware,
@@ -280,6 +294,10 @@ def health() -> dict[str, object]:
         "universal_bills": True,
         "budget_preview": True,
         "dictate_available": True,
+        "token_factory_available": True,
+        "content_studio_available": True,
+        "content_studio_live": content_studio_live_available(settings),
+        "content_studio_dubbing_available": False,
         "mcp_available": True,
         "samvaad_available": voice_available(settings),
         "languages_count": len(SUPPORTED_LANGUAGES),
@@ -461,6 +479,95 @@ def compare_endpoint(req: CompareRequest) -> CompareResult:
         return compare_quotes(req.estimate, req.final_bill, req.extra_limit)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def _no_store_error(status_code: int, detail: str) -> JSONResponse:
+    return JSONResponse({"detail": detail}, status_code=status_code, headers={"Cache-Control": "no-store"})
+
+
+def _is_loopback_http(request: Request) -> bool:
+    """Enforce loopback-only access for controlled local pilots (blocks proxy-forwarded public traffic)."""
+    if any(k in request.headers for k in ("forwarded", "x-forwarded-for", "x-real-ip")):
+        return False
+    host_name = getattr(request.url, "hostname", "") or ""
+    if host_name not in {"localhost", "127.0.0.1", "::1", "testserver"}:
+        return False
+    peer = request.client.host if request.client else ""
+    if peer == "testclient":
+        return True
+    try:
+        return ip_address(peer).is_loopback
+    except ValueError:
+        return False
+
+
+@app.post("/api/compare/suggest-matches", response_model=CompareMatchResponse)
+async def compare_suggest_matches_endpoint(request: Request, req: CompareMatchRequest) -> JSONResponse:
+    if await request.is_disconnected():
+        return _no_store_error(499, "Client disconnected.")
+    try:
+        with live_concurrency_guard(request):
+            check_and_increment_upload(request, action="interaction", op="embeddings")
+            if await request.is_disconnected():
+                return _no_store_error(499, "Client disconnected.")
+            result = await run_in_threadpool(suggest_compare_matches, req)
+    except HTTPException as exc:
+        return _no_store_error(exc.status_code, str(exc.detail))
+    except ValueError as exc:
+        return _no_store_error(422, str(exc))
+    return JSONResponse(result.model_dump(mode="json"), headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/content-studio/preview-script", response_model=FamilyVoicePreviewResponse)
+def content_studio_preview_endpoint(req: FamilyVoicePreviewRequest) -> JSONResponse:
+    try:
+        result = preview_family_voice_script(req.quote, req.lang)
+    except ValueError as exc:
+        return _no_store_error(422, str(exc))
+    return JSONResponse(result.model_dump(mode="json"), headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/content-studio/family-voice")
+async def content_studio_family_voice_endpoint(request: Request) -> JSONResponse:
+    # Reject disabled/fixture or non-loopback requests BEFORE reading any body bytes.
+    settings = get_settings()
+    if not content_studio_live_available(settings) or not _is_loopback_http(request):
+        return _no_store_error(
+            503,
+            "Self-voice verdict synthesis is disabled on this server (controlled local pilot only).",
+        )
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            if int(content_length) > MAX_FAMILY_VOICE_BODY_BYTES:
+                return _no_store_error(413, "Self-voice payload exceeds 960 KiB in-memory limit.")
+        except ValueError:
+            return _no_store_error(400, "Invalid Content-Length header.")
+
+    # Bounded in-memory stream (< 1 MiB) guarantees zero Starlette multipart disk spooling.
+    buf = bytearray()
+    async for chunk in request.stream():
+        if len(buf) + len(chunk) > MAX_FAMILY_VOICE_BODY_BYTES:
+            return _no_store_error(413, "Self-voice payload exceeds 960 KiB in-memory limit.")
+        buf.extend(chunk)
+    try:
+        parsed = FamilyVoiceRequest.model_validate_json(bytes(buf))
+    except ValidationError:
+        return _no_store_error(422, "Invalid self-voice request or missing explicit consent.")
+
+    if await request.is_disconnected():
+        return _no_store_error(499, "Client disconnected.")
+    try:
+        with live_concurrency_guard(request):
+            check_and_increment_upload(request, action="interaction", op="tts")
+            if await request.is_disconnected():
+                return _no_store_error(499, "Client disconnected.")
+            result = await run_in_threadpool(synthesize_family_voice, parsed)
+    except HTTPException as exc:
+        return _no_store_error(exc.status_code, str(exc.detail))
+    except ValueError as exc:
+        return _no_store_error(422, str(exc))
+    return JSONResponse(result.model_dump(mode="json"), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/compare-samples")
