@@ -1143,7 +1143,7 @@ export default function App() {
                   <div hidden={page!=='reply'}>
                     <QuestionsCard
                       key={docSessionId}
-                      garageExample={hasRecordedSampleAudio}
+                      replySampleId={sampleUnmodified ? activeSampleId : null}
                       isLiveMode={isLiveMode}
                       onTelemetry={evts=>setTelemetry(prev=>[...prev.slice(-8),...evts])}
                       questions={audit.questions}

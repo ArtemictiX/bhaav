@@ -13,7 +13,7 @@ import {
 } from '../types'
 
 interface Props {
-  garageExample?: boolean
+  replySampleId?: string | null
   questions: Question[]
   whatsappDrafts: Record<string, string>
   whatsappComposer?: WhatsAppComposer | null
@@ -29,7 +29,7 @@ interface Props {
 const REGIONAL_LANGUAGES = SUPPORTED_LANGUAGES.filter((l) => l.code !== 'en-IN' && l.code !== 'hi-IN')
 
 export function QuestionsCard({
-  garageExample = false,
+  replySampleId,
   questions,
   whatsappDrafts,
   whatsappComposer,
@@ -91,8 +91,8 @@ export function QuestionsCard({
   }
   useEffect(() => () => translateAbortRef.current?.abort(), [baseEnWa])
 
-  const example = !isLiveMode && garageExample && !stale && whatsappComposer
-    ? sampleReplies(whatsappComposer, selected) : null
+  const example = !isLiveMode && replySampleId && !stale && whatsappComposer
+    ? sampleReplies(whatsappComposer, selected, replySampleId) : null
   if (!isLiveMode && !example && regionalLang) setRegionalLang('')
   const activeRegional =
     regionalLang && translatedDraft && translatedDraft.lang === regionalLang && translatedDraft.sourceEn === baseEnWa
@@ -268,7 +268,7 @@ export function QuestionsCard({
               ))}
             </select>
             {translating && <span className="card-sub">Translating…</span>}
-            {example && <span className="card-sub">Sample replies for this garage estimate. Changes to the bill turn them off.</span>}
+            {example && <span className="card-sub">Sample replies only. Check the wording before sharing. Editing the bill turns them off.</span>}
             {activeRegional && activeRegional.source === 'fixture' && (
               <span className="card-sub">Live Sarvam Translate converts this draft to {REGIONAL_LANGUAGES.find((l) => l.code === activeRegional.lang)?.name}.</span>
             )}

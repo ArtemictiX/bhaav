@@ -118,22 +118,38 @@ for (const send of [api.suggestMatches, api.familyVoice]) {
 }
 console.log('PASS legacy reserve and private POST handling')
 const sampleSource = stripTypeScriptTypes(readFileSync('src/components/sampleReply.ts', 'utf8'))
-const { sampleReplies, source: reference } = await import('data:text/javascript;base64,' +
-  Buffer.from(sampleSource + '\nexport { source }').toString('base64'))
+const { sampleReplies, source: reference, otherSamples } = await import('data:text/javascript;base64,' +
+  Buffer.from(sampleSource + '\nexport { source, otherSamples }').toString('base64'))
 const composer = {
   opener: { en: 'Hi, thanks for sharing the estimate. Could you clarify the following?' },
   closer: { en: 'Please send the updated breakdown for review. Thank you!' },
   points: reference.map(([id,en]) => ({id,en})),
 }
 const figures = text => (text.match(/₹[\d,]+(?:\.\d+)?/g) ?? []).map(s => s.replaceAll(',','').replace(/\.00$/,''))
-for (const row of composer.points) {
-  const render = sampleReplies(composer,[row])
-  for (const lang of ['bn','ta','te','mr','gu','kn','ml','pa','od']) {
-    assert.deepEqual(figures(render(lang+'-IN')), figures(row.en))
-  }
+let checks = 0
+const samples = {synthetic_garage:composer}
+for (const [id,s] of Object.entries(otherSamples)) {
+  samples[id] = { opener:{en:s.opener}, closer:s.closer ? {en:s.closer} : null,
+    points:s.points.map(([id,en])=>({id,en})) }
 }
-assert.equal(sampleReplies(composer, []), null)
-composer.points[0].en += ' changed'
-assert.equal(sampleReplies(composer, composer.points), null)
-console.log('PASS 54 regional sample points, exact rupees and invalidation')
+assert.equal(Object.keys(samples).length,6)
+for (const [id,c] of Object.entries(samples)) {
+  assert.equal(sampleReplies(c,[],id),null)
+  assert.equal(sampleReplies(c,c.points,'manual'),null)
+  assert.equal(sampleReplies(c,[c.points[0],c.points[0]],id),null)
+  for (let mask=1;mask<2**c.points.length;mask++) {
+    const selected=c.points.filter((_,i)=>mask & (1<<i)).reverse()
+    const render=sampleReplies(c,selected,id)
+    for (const lang of ['bn','ta','te','mr','gu','kn','ml','pa','od']) {
+      const output=render(lang+'-IN')
+      assert.doesNotMatch(output,/undefined|\{\d\}/)
+      assert.deepEqual(figures(output),selected.flatMap(p=>figures(p.en)))
+      assert.equal(output.split('\n').filter(x=>/^\d+\. /.test(x)).length,selected.length)
+      checks++
+    }
+  }
+  c.points[0].en += ' changed'
+  assert.equal(sampleReplies(c,c.points.slice(1),id),null)
+}
+console.log('PASS',checks,'regional selections, exact rupees and invalidation')
 console.log('PASS hosted origin guard, stalled response bodies, cancellation, single submission, error handling and negative-amount guard')
