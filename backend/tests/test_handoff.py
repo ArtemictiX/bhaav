@@ -94,11 +94,16 @@ def test_gstin_only_edit(client):
 
 
 def test_part_codes_and_internal_ids(client, monkeypatch):
+    from app.ratelimit import _http_budget_context
+
     sample = client.post("/api/analyze", data={"sample_id": "synthetic_garage"}).json()
     quote = Quote.model_validate(sample["quote"])
     flags = [RowFlag.model_validate(f) for f in sample["audit"]["row_flags"]]
-    monkeypatch.setattr(get_settings(), "bhaav_mode", "live")
-    monkeypatch.setattr(get_settings(), "sarvam_api_key", "mock")
+    settings = get_settings()
+    monkeypatch.setattr(settings, "bhaav_mode", "live")
+    monkeypatch.setattr(settings, "sarvam_api_key", "mock")
+    monkeypatch.setattr(settings, "max_daily_provider_calls", 10)
+    monkeypatch.setattr(settings, "max_daily_spend_paise", 10_000)
     sdk = Mock()
     monkeypatch.setattr(questions, "get_client", lambda: sdk)
     choice = Mock()
@@ -108,7 +113,8 @@ def test_part_codes_and_internal_ids(client, monkeypatch):
         {"text_en": "Check?", "text_local": "r3?"},
     ]})
     sdk.chat.completions_v2.return_value.choices = [choice]
-    result = questions.generate_questions(quote, [], flags, [])
+    with _http_budget_context():
+        result = questions.generate_questions(quote, [], flags, [])
     assert [q.text_en for q in result] == ["Is R15 compatible with R22?"]
 
 

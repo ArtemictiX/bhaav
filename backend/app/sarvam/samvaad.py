@@ -311,7 +311,7 @@ async def voice(ws: WebSocket):
         with live_concurrency_guard(ws):
             check_and_increment_upload(ws, action="interaction")
             agent = _agent(settings, scene, gate)
-            provider_timeout(9)
+            provider_timeout(9, operation="samvaad", mode="samvaad-v1")
             if not await asyncio.to_thread(_reserve, settings, spend=True):
                 raise HTTPException(429)
             await _stream(ws, agent, gate)

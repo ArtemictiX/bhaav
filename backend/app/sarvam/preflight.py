@@ -149,7 +149,10 @@ def run_preflight(
             model=settings.clef_model,
             state="Uploaded document photo",
             questions=PREFLIGHT_QUESTIONS,  # type: ignore[arg-type]
-            request_options={**request_options(), "additional_body_parameters": {"images": [data_uri]}},
+            request_options={
+                **request_options(operation="clef", mode=settings.clef_model),
+                "additional_body_parameters": {"images": [data_uri]},
+            },
         )
         ms = int((time.perf_counter() - t0) * 1000)
         dumped = resp.model_dump()

@@ -108,14 +108,18 @@ def test_dictate_live_mocked_sdk_and_http_exception_handling(monkeypatch):
         model="dictate",
         degraded=None,
     )
-    monkeypatch.setattr(
-        dictate_mod,
-        "get_settings",
-        lambda: SimpleNamespace(bhaav_mode="live", key_configured=True),
+    from app import ratelimit
+
+    live_cfg = SimpleNamespace(
+        bhaav_mode="live", key_configured=True,
+        max_daily_provider_calls=10, max_daily_spend_paise=10_000, provider_call_ledger=None,
     )
+    monkeypatch.setattr(dictate_mod, "get_settings", lambda: live_cfg)
+    monkeypatch.setattr(ratelimit, "get_settings", lambda: live_cfg)
     monkeypatch.setattr(dictate_mod, "get_client", lambda: sdk)
 
-    res = dictate_mod.dictate_line_items(b"fake-audio", "clip.webm", "audio/webm", lang="hi-IN")
+    with ratelimit._http_budget_context():
+        res = dictate_mod.dictate_line_items(b"fake-audio", "clip.webm", "audio/webm", lang="hi-IN")
     assert res.source == "live"
     # Dictate expects a JSON array of word entries. A terms wrapper returns HTTP 400.
     vocabulary = sdk.dictate.transcribe.call_args.kwargs["vocabulary"]
@@ -128,10 +132,12 @@ def test_dictate_live_mocked_sdk_and_http_exception_handling(monkeypatch):
 
     # 429 abstains cleanly; 503 re-raises
     sdk.dictate.transcribe.side_effect = HTTPException(status_code=429, detail="budget")
-    res_429 = dictate_mod.dictate_line_items(b"fake-audio", "clip.webm", "audio/webm")
+    with ratelimit._http_budget_context():
+        res_429 = dictate_mod.dictate_line_items(b"fake-audio", "clip.webm", "audio/webm")
     assert res_429.source == "abstain" and res_429.items == []
 
     sdk.dictate.transcribe.side_effect = HTTPException(status_code=503, detail="ledger down")
     with pytest.raises(HTTPException) as exc:
-        dictate_mod.dictate_line_items(b"fake-audio", "clip.webm", "audio/webm")
+        with ratelimit._http_budget_context():
+            dictate_mod.dictate_line_items(b"fake-audio", "clip.webm", "audio/webm")
     assert exc.value.status_code == 503

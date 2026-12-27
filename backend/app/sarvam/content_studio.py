@@ -309,7 +309,7 @@ def synthesize_family_voice(req: FamilyVoiceRequest) -> FamilyVoiceResponse:
             language_code=actual_lang,  # type: ignore[arg-type]
             output_audio_codec="mp3",
             enable_cached_responses=False,
-            request_options=request_options(),
+            request_options=request_options(operation="voice_clone", mode="bulbul:v4-clone"),
         )
         ms = int((time.perf_counter() - t0) * 1000)
         audio_out = getattr(resp, "audio", None) or getattr(resp, "audio_base64", None)

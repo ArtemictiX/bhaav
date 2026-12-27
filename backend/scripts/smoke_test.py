@@ -94,7 +94,7 @@ def test_clef() -> None:
         model=settings.clef_model,
         state="Uploaded document photo",
         questions=questions,  # type: ignore[arg-type]
-        request_options={**request_options(), "additional_body_parameters": {"images": [data_uri]}},
+        request_options={**request_options(operation="clef", mode=settings.clef_model), "additional_body_parameters": {"images": [data_uri]}},
     )
     ms = int((time.perf_counter() - t0) * 1000)
     out = _save_raw("clef", {"source": "live", "ms": ms, "response": _dump(resp)})
@@ -143,7 +143,7 @@ def test_prism() -> None:
         model=settings.prism_model,
         state=state,
         questions=questions,  # type: ignore[arg-type]
-        request_options=request_options(),
+        request_options=request_options(operation="prism", mode=settings.prism_model),
     )
     ms = int((time.perf_counter() - t0) * 1000)
     out = _save_raw("prism", {"source": "live", "ms": ms, "response": _dump(resp)})
@@ -199,7 +199,7 @@ def test_extract() -> None:
         output_format="json",
         mode="basic",
         instructions="Extract line items, taxes, totals, and terms. Set gstin_present as a boolean only; never extract GSTIN strings or PII.",
-        request_options=request_options(),
+        request_options=request_options(operation="extract", mode="basic", pages=1),
     )
     lifecycle = [{"t_ms": int((time.perf_counter() - t0) * 1000), "event": "start", "data": _dump(job)}]
 
@@ -253,7 +253,7 @@ def test_llm() -> None:
             temperature=0.1,
             reasoning_effort="none",
             response_format={"type": "json_object"},
-            request_options=request_options(),
+            request_options=request_options(operation="llm", mode=settings.llm_model),
         )
     except TypeError as exc:
         if "reasoning_effort" not in str(exc):
@@ -265,7 +265,7 @@ def test_llm() -> None:
             messages=messages,  # type: ignore[arg-type]
             temperature=0.1,
             response_format={"type": "json_object"},
-            request_options=request_options(),
+            request_options=request_options(operation="llm", mode=settings.llm_model, is_retry=True),
         )
     ms = int((time.perf_counter() - t0) * 1000)
     out = _save_raw("llm", {"source": "live", "ms": ms, "reasoning_effort_used": used_reasoning_effort, "response": _dump(resp)})
@@ -284,7 +284,7 @@ def test_tts() -> bytes:
         model="bulbul:v4-flash",
         enable_preprocessing=True,
         output_audio_codec="mp3",
-        request_options=request_options(),
+        request_options=request_options(operation="tts", mode="bulbul:v4-flash", chars=max(1, len(text))),
     )
     ms = int((time.perf_counter() - t0) * 1000)
     audio_b64 = resp.audios[0] if resp.audios else ""
@@ -316,7 +316,7 @@ def test_stt() -> None:
         model="bulbul:v4-flash",
         enable_preprocessing=True,
         output_audio_codec="mp3",
-        request_options=request_options(),
+        request_options=request_options(operation="tts", mode="bulbul:v4-flash", chars=max(1, len(prompt_text))),
     )
     gen_ms = int((time.perf_counter() - t_gen) * 1000)
     audio_bytes = base64.b64decode(tts_resp.audios[0])
@@ -329,7 +329,7 @@ def test_stt() -> None:
         language_code="unknown",
         input_audio_codec="mp3",
         keyterms=BHAAV_KEYTERMS,
-        request_options=request_options(),
+        request_options=request_options(operation="stt", mode="saaras:v4"),
     )
     ms = int((time.perf_counter() - t0) * 1000)
     out = _save_raw(
@@ -605,7 +605,37 @@ def test_content_studio(
     print(f"[content_studio] {res.source} OK -> {out}")
 
 
-def main() -> None:
+def build_smoke_plan(order: list[str], settings: Any) -> list[Any]:
+    """Return worst-case BatchCharge plan including primary calls, compat retries, and fallbacks."""
+    from app.pricing import BatchCharge
+
+    layer_charges: dict[str, list[BatchCharge]] = {
+        "clef": [BatchCharge("clef", mode=settings.clef_model)],
+        "prism": [BatchCharge("prism", mode=settings.prism_model)],
+        # Include 1 compat retry if reasoning_effort kwarg is unsupported by an older SDK.
+        "llm": [BatchCharge("llm", mode=settings.llm_model, max_retries=1)],
+        "tts": [BatchCharge("tts", mode="bulbul:v4-flash", chars=80)],
+        "stt": [BatchCharge("tts", mode="bulbul:v4-flash", chars=80), BatchCharge("stt", mode="saaras:v4")],
+        "translate": [BatchCharge("translate", mode=settings.translate_model, chars=250)],
+        # Rehearse runs 2 languages (hi-IN, en-IN):
+        # 2 opening TTS + 4 turns * (Prism + sarvam-105b-conversations + Bulbul v4 Flash) = 14 primary calls,
+        # plus Prism retries (4), compat retries (4) and fallback branches (4 Prism->105B + 6 Bulbul v4->v3).
+        "rehearse": (
+            [BatchCharge("tts", mode="bulbul:v4-flash", chars=400) for _ in range(6)]
+            + [BatchCharge("tts", mode="bulbul:v3", chars=400) for _ in range(6)]
+            + [BatchCharge("prism", mode=settings.prism_model, max_retries=1) for _ in range(4)]
+            + [BatchCharge("llm", mode=settings.llm_model) for _ in range(4)]
+            + [BatchCharge("llm", mode="sarvam-105b-conversations", max_retries=1) for _ in range(4)]
+        ),
+        "extract": [BatchCharge("extract", mode="basic", pages=1)],
+        "dictate": [BatchCharge("dictate", mode="dictate")],
+        "token_factory": [BatchCharge("embeddings", mode="embeddinggemma-2")],
+        "content_studio": [BatchCharge("voice_clone", mode="bulbul:v4-clone")],
+    }
+    return [charge for name in order for charge in layer_charges[name]]
+
+
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--layer",
@@ -618,13 +648,19 @@ def main() -> None:
     parser.add_argument(
         "--max-calls",
         type=int,
-        default=12,
-        help="Per-run CLI provider-submission ceiling (separate from any cumulative SQLite PROVIDER_CALL_LEDGER cap; default: 12).",
+        required=True,
+        help="Required explicit per-run CLI provider-submission ceiling (separate from SQLite PROVIDER_CALL_LEDGER).",
+    )
+    parser.add_argument(
+        "--max-paise",
+        type=int,
+        required=True,
+        help="Required explicit per-run CLI integer-paise spend ceiling (100 paise = ₹1.00; upfront batch refusal).",
     )
     parser.add_argument("--ref-audio", default=None, help="Own-voice mono 16-bit PCM WAV path for --layer content_studio only.")
     parser.add_argument("--i-confirm-own-voice", action="store_true", help="Required affirmative consent flag for --layer content_studio.")
     parser.add_argument("--confirm-script-sha256", default=None, help="Exact SHA-256 of previewed script for --layer content_studio.")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     settings = get_settings()
     if not settings.key_configured:
@@ -639,23 +675,36 @@ def main() -> None:
     if args.max_calls <= 0:
         print("ERROR: --max-calls must be positive.")
         sys.exit(2)
-
-    # Independent CLI spending guard: activate a route-equivalent deadline + strict call ceiling so
-    # provider_timeout() enforces --max-calls even outside an HTTP request.
-    from app import ratelimit
-    ratelimit.reset_rate_limits()
-    settings.max_daily_provider_calls = min(settings.max_daily_provider_calls, args.max_calls)
-    token = ratelimit._deadline.set(ratelimit.monotonic() + 300.0)
-
-    if not SAMPLE_IMAGE.exists():
-        from make_synthetic_sample import build_all_samples
-        build_all_samples()
+    if args.max_paise <= 0:
+        print("ERROR: --max-paise must be positive.")
+        sys.exit(2)
 
     order = (
         ["clef", "prism", "llm", "tts", "stt", "translate", "rehearse", "extract"]
         if args.layer == "all"
         else [args.layer]
     )
+
+    from app import ratelimit
+
+    planned = build_smoke_plan(order, settings)
+    effective_paise = (
+        min(settings.max_daily_spend_paise, args.max_paise)
+        if settings.max_daily_spend_paise is not None
+        else args.max_paise
+    )
+    effective_calls = min(settings.max_daily_provider_calls, args.max_calls)
+    guard = ratelimit.BatchBudgetGuard(
+        planned,
+        budget_paise=effective_paise,
+        ledger_path=settings.provider_call_ledger,
+        max_daily_paise=settings.max_daily_spend_paise,
+        max_daily_calls=effective_calls,
+    )
+
+    if not SAMPLE_IMAGE.exists():
+        from make_synthetic_sample import build_all_samples
+        build_all_samples()
     runners = {
         "clef": test_clef,
         "extract": test_extract,
@@ -669,11 +718,10 @@ def main() -> None:
         "token_factory": test_token_factory,
         "content_studio": lambda: test_content_studio(args.ref_audio, args.i_confirm_own_voice, args.confirm_script_sha256),
     }
-    try:
+    # Bind the validated BatchBudgetGuard directly into runtime context (single reservation per call, no double charge).
+    with ratelimit.budget_context(timeout_seconds=300.0, guard=guard):
         for name in order:
             runners[name]()
-    finally:
-        ratelimit._deadline.reset(token)
 
 
 if __name__ == "__main__":

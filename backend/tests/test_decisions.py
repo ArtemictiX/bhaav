@@ -1,6 +1,8 @@
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
+from app.config import get_settings
+from app.ratelimit import _http_budget_context
 from app.sarvam.decisions import decide, map_decisions_to_flags, normalize_decisions_response
 from app.schemas import LineItem, MathFinding, Quote
 
@@ -31,7 +33,10 @@ def test_normalize_system_one_response_types():
     assert norm["clarity"]["source"] == "sarvam-prism"
 
 
-def test_decide_retries_once_then_falls_back_to_abstain():
+def test_decide_retries_once_then_falls_back_to_abstain(monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "max_daily_provider_calls", 10)
+    monkeypatch.setattr(settings, "max_daily_spend_paise", 10_000)
     questions = {
         "r1_flag": {
             "type": "choice",
@@ -43,7 +48,7 @@ def test_decide_retries_once_then_falls_back_to_abstain():
     mock_client.decisions.create.side_effect = TimeoutError("504 timeout")
     mock_client.chat.completions_v2.side_effect = RuntimeError("LLM down")
 
-    with patch("app.sarvam.decisions.get_client", return_value=mock_client):
+    with patch("app.sarvam.decisions.get_client", return_value=mock_client), _http_budget_context():
         result = decide("sarvam-prism", "{}", questions)
 
     # 2 attempts on Prism (initial + 1 retry) before fallback
@@ -53,7 +58,10 @@ def test_decide_retries_once_then_falls_back_to_abstain():
     assert result["r1_flag"]["top"] is None
 
 
-def test_decide_falls_back_to_105b_json():
+def test_decide_falls_back_to_105b_json(monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "max_daily_provider_calls", 10)
+    monkeypatch.setattr(settings, "max_daily_spend_paise", 10_000)
     questions = {
         "r1_evaluable": {
             "type": "noul",
@@ -71,7 +79,7 @@ def test_decide_falls_back_to_105b_json():
     mock_client.decisions.create.side_effect = ValueError("bad status")
     mock_client.chat.completions_v2.return_value = fake_resp
 
-    with patch("app.sarvam.decisions.get_client", return_value=mock_client):
+    with patch("app.sarvam.decisions.get_client", return_value=mock_client), _http_budget_context():
         result = decide("sarvam-prism", "{}", questions)
 
     assert result["r1_evaluable"]["source"] == "fallback-105b"

@@ -197,7 +197,7 @@ def dictate_line_items(
             "file": (filename, audio_bytes, mime_type),
             "mode": "codemix",
             "vocabulary": [{"word": term} for term in _DICTATE_VOCABULARY],
-            "request_options": request_options(),
+            "request_options": request_options(operation="dictate", mode="dictate"),
         }
         if lang and lang != "unknown":
             kwargs["language_code"] = lang

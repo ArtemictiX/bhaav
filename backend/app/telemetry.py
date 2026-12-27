@@ -1,16 +1,27 @@
 from __future__ import annotations
 
+from app.pricing import (
+    CLEF_PAISE_PER_1M_INPUT,
+    DIGITIZE_PAISE_PER_PAGE,
+    EXTRACT_PAISE_PER_PAGE,
+    PRISM_PAISE_PER_1M_INPUT,
+    STT_PAISE_PER_MIN,
+    TRANSLATE_PAISE_PER_1K_CHARS,
+    TTS_PAISE_PER_1K_CHARS,
+)
 from app.schemas import TelemetryEvent
 
-# Verified rates from Indus dashboard & docs (INR)
-PRISM_INR_PER_1M_INPUT = 4.0
-CLEF_INR_PER_1M_INPUT = 20.0
-VISION_EXTRACT_INR_PER_PAGE = 1.0
-VISION_DIGITISE_INR_PER_PAGE = 0.5
-BULBUL_V4_FLASH_INR_PER_1K_CHARS = 2.0
-BULBUL_V3_INR_PER_1K_CHARS = 3.0
-MAYURA_INR_PER_1K_CHARS = 5.0
-SAARAS_INR_PER_MIN = 0.49
+# Verified rates from Indus dashboard & observed billing (INR)
+PRISM_INR_PER_1M_INPUT = PRISM_PAISE_PER_1M_INPUT / 100.0
+CLEF_INR_PER_1M_INPUT = CLEF_PAISE_PER_1M_INPUT / 100.0
+VISION_EXTRACT_BASIC_INR_PER_PAGE = EXTRACT_PAISE_PER_PAGE["basic"] / 100.0
+VISION_EXTRACT_ADVANCED_INR_PER_PAGE = EXTRACT_PAISE_PER_PAGE["advanced"] / 100.0
+VISION_EXTRACT_INR_PER_PAGE = VISION_EXTRACT_BASIC_INR_PER_PAGE
+VISION_DIGITISE_INR_PER_PAGE = DIGITIZE_PAISE_PER_PAGE / 100.0
+BULBUL_V4_FLASH_INR_PER_1K_CHARS = TTS_PAISE_PER_1K_CHARS["bulbul:v4-flash"] / 100.0
+BULBUL_V3_INR_PER_1K_CHARS = TTS_PAISE_PER_1K_CHARS["bulbul:v3"] / 100.0
+MAYURA_INR_PER_1K_CHARS = TRANSLATE_PAISE_PER_1K_CHARS["mayura:v1"] / 100.0
+SAARAS_INR_PER_MIN = STT_PAISE_PER_MIN / 100.0
 
 
 def estimate_cost_inr(
@@ -20,6 +31,7 @@ def estimate_cost_inr(
     pages: int | None = None,
     chars: int | None = None,
     audio_secs: float | None = None,
+    mode: str | None = None,
 ) -> float | None:
     m = model.lower()
     if "prism" in m and input_tokens:
@@ -27,7 +39,12 @@ def estimate_cost_inr(
     if "clef" in m and input_tokens:
         return round((input_tokens / 1_000_000) * CLEF_INR_PER_1M_INPUT, 5)
     if "vision" in m and pages:
-        return round(pages * VISION_EXTRACT_INR_PER_PAGE, 4)
+        if not mode:
+            return None
+        paise_per_page = EXTRACT_PAISE_PER_PAGE.get(mode.strip().lower())
+        if paise_per_page is None:
+            return None
+        return round((pages * paise_per_page) / 100.0, 4)
     if "bulbul" in m and chars:
         rate = BULBUL_V4_FLASH_INR_PER_1K_CHARS if "v4" in m else BULBUL_V3_INR_PER_1K_CHARS
         return round((chars / 1000.0) * rate, 5)
@@ -49,6 +66,7 @@ def make_event(
     pages: int | None = None,
     chars: int | None = None,
     audio_secs: float | None = None,
+    mode: str | None = None,
     note: str | None = None,
 ) -> TelemetryEvent:
     cost = (
@@ -60,6 +78,7 @@ def make_event(
             pages=pages,
             chars=chars,
             audio_secs=audio_secs,
+            mode=mode,
         )
     )
     return TelemetryEvent(

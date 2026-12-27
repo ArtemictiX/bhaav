@@ -62,8 +62,12 @@ def test_decimal_kpis():
 
 
 def test_upload_never_uses_disk_cache(monkeypatch):
+    from app.ratelimit import _http_budget_context
+
     settings = get_settings()
     monkeypatch.setattr(settings, "bhaav_mode", "live")
+    monkeypatch.setattr(settings, "max_daily_provider_calls", 10)
+    monkeypatch.setattr(settings, "max_daily_spend_paise", 10_000)
     sample = (settings.samples_dir / "synthetic_garage" / "image.png").read_bytes()
     assert demo_cache_key(sample, "synthetic_garage", "vision", "test")
     assert not demo_cache_key(b"other", "synthetic_garage", "vision", "test")
@@ -75,7 +79,8 @@ def test_upload_never_uses_disk_cache(monkeypatch):
     monkeypatch.setattr(extract, "time", Mock(perf_counter=lambda: 0))
     for name in ("cache_get", "cache_set"):
         monkeypatch.setattr(extract, name, Mock(side_effect=AssertionError("unexpected cache access")))
-    extract.run_extract(b"test", "original.png", "image/png")
+    with _http_budget_context():
+        extract.run_extract(sample, "original.png", "image/png")
     assert sdk.doc_ai.extract.call_args.kwargs["file"][0][0] == "document.png"
 
 

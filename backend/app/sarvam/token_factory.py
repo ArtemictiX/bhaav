@@ -5,6 +5,7 @@ Never modifies Decimal arithmetic, totals, scope flags, approvals, or confirmed 
 """
 from __future__ import annotations
 
+from functools import lru_cache
 import math
 import re
 import time
@@ -138,11 +139,17 @@ def _validate_embeddings(payload: Any, expected_count: int) -> list[list[float]]
     return [v for v in ordered if v is not None]
 
 
+@lru_cache(maxsize=1)
+def _get_embeddings_client() -> httpx.Client:
+    """Reuse keep-alive HTTP/TLS connections for Token Factory embedding batches."""
+    return httpx.Client(follow_redirects=False)
+
+
 def _call_embeddings(texts: list[str]) -> tuple[list[list[float]], int, int | None]:
     settings = get_settings()
     if not settings.key_configured or not settings.sarvam_api_key:
         raise RuntimeError("Sarvam API key is not configured.")
-    timeout_s = provider_timeout(20.0, submission=True)
+    timeout_s = provider_timeout(20.0, submission=True, operation="embeddings", mode=EMBEDDING_MODEL)
     headers = {
         "api-subscription-key": settings.sarvam_api_key.strip(),
         "Authorization": f"Bearer {settings.sarvam_api_key.strip()}",
@@ -153,17 +160,17 @@ def _call_embeddings(texts: list[str]) -> tuple[list[list[float]], int, int | No
         "input": [f"{SIMILARITY_PREFIX}{t}" for t in texts],
     }
     t0 = time.perf_counter()
-    with httpx.Client(timeout=timeout_s, follow_redirects=False) as client:
-        with client.stream("POST", EMBEDDINGS_URL, headers=headers, json=body) as resp:
-            if resp.status_code == 429:
-                raise HTTPException(429, "Provider rate limit reached.")
-            if resp.status_code != 200:
-                raise RuntimeError(f"Token Factory embeddings HTTP {resp.status_code}")
-            buf = bytearray()
-            for chunk in resp.iter_bytes():
-                if len(buf) + len(chunk) > MAX_EMBEDDINGS_RESPONSE_BYTES:
-                    raise ValueError("Embeddings response exceeded byte limit")
-                buf.extend(chunk)
+    client = _get_embeddings_client()
+    with client.stream("POST", EMBEDDINGS_URL, headers=headers, json=body, timeout=timeout_s) as resp:
+        if resp.status_code == 429:
+            raise HTTPException(429, "Provider rate limit reached.")
+        if resp.status_code != 200:
+            raise RuntimeError(f"Token Factory embeddings HTTP {resp.status_code}")
+        buf = bytearray()
+        for chunk in resp.iter_bytes():
+            if len(buf) + len(chunk) > MAX_EMBEDDINGS_RESPONSE_BYTES:
+                raise ValueError("Embeddings response exceeded byte limit")
+            buf.extend(chunk)
     ms = int((time.perf_counter() - t0) * 1000)
     import json as _json
 

@@ -10,9 +10,36 @@ from app.config import get_settings
 from app.ratelimit import provider_timeout
 
 
-def request_options(*, submission: bool = True) -> dict:
+def request_options(
+    *,
+    submission: bool = True,
+    cost_paise: int | None = None,
+    operation: str | None = None,
+    mode: str | None = None,
+    pages: int | None = None,
+    chars: int | None = None,
+    audio_secs: float | None = None,
+    input_tokens: int | None = None,
+    diarization: bool = False,
+    is_retry: bool = False,
+) -> dict:
     # Retry decisions explicitly in the app. Never multiply them by SDK retries.
-    return {"max_retries": 0, "timeout_in_seconds": provider_timeout(20, submission=submission)}
+    return {
+        "max_retries": 0,
+        "timeout_in_seconds": provider_timeout(
+            20,
+            submission=submission,
+            cost_paise=cost_paise,
+            operation=operation,
+            mode=mode,
+            pages=pages,
+            chars=chars,
+            audio_secs=audio_secs,
+            input_tokens=input_tokens,
+            diarization=diarization,
+            is_retry=is_retry,
+        ),
+    }
 
 _FENCE_OPEN_RE = re.compile(r"^```(?:json)?\s*", flags=re.IGNORECASE)
 _FENCE_CLOSE_RE = re.compile(r"\s*```$")

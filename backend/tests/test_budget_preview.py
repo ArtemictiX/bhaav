@@ -68,32 +68,34 @@ def test_only_provider_submissions_consume_ledger(tmp_path, monkeypatch):
     ledger = tmp_path / "daily.db"
     settings = SimpleNamespace(max_daily_provider_calls=1, provider_call_ledger=ledger)
     monkeypatch.setattr(ratelimit, "get_settings", lambda: settings)
-    token = ratelimit._deadline.set(ratelimit.monotonic()+30)
     ratelimit.reset_rate_limits()
-    try:
+    with ratelimit._http_budget_context():
         ratelimit.provider_timeout(10, submission=False)
         assert not ledger.exists()
-        ratelimit.provider_timeout(10)
+        ratelimit.provider_timeout(10, operation="extract", mode="basic", pages=1)
         ratelimit.reset_rate_limits()
         with pytest.raises(HTTPException) as exc:
-            ratelimit.provider_timeout(10)
+            ratelimit.provider_timeout(10, operation="extract", mode="basic", pages=1)
         assert exc.value.status_code == 429
-    finally:
-        ratelimit._deadline.reset(token)
-        ratelimit.reset_rate_limits()
+    ratelimit.reset_rate_limits()
 
 
 def test_wrong_row_or_cross_language_amount_falls_back(monkeypatch):
     quote = Quote.model_validate(estimate())
     flag = RowFlag(row_id="b", label="vague_lump_sum", severity="amber", message="Check")
     sdk = Mock()
-    monkeypatch.setattr(questions, "get_settings", lambda: SimpleNamespace(
-        bhaav_mode="live", key_configured=True, llm_model="sarvam-105b"))
+    live_cfg = SimpleNamespace(
+        bhaav_mode="live", key_configured=True, llm_model="sarvam-105b",
+        max_daily_provider_calls=10, max_daily_spend_paise=10_000, provider_call_ledger=None,
+    )
+    monkeypatch.setattr(questions, "get_settings", lambda: live_cfg)
+    monkeypatch.setattr(ratelimit, "get_settings", lambda: live_cfg)
     monkeypatch.setattr(questions, "get_client", lambda: sdk)
     for en, local, expected in [("1700","1700",False), ("300.01","1700",False), ("300.01","300.01",True)]:
         text = json.dumps(dict(questions=[dict(row_id="b", text_en=f"Polish ₹{en}?", text_local=f"पॉलिश ₹{local}?")]))
         sdk.chat.completions_v2.return_value.choices = [SimpleNamespace(message=SimpleNamespace(content=text))]
-        result = questions.generate_questions(quote, [], [flag], [])
+        with ratelimit._http_budget_context():
+            result = questions.generate_questions(quote, [], [flag], [])
         assert bool(result and result[0].source == "sarvam-105b") == expected
 
 
@@ -144,9 +146,14 @@ def test_questions_reraises_non_429_http_exception(monkeypatch):
     flag = RowFlag(row_id="b", label="vague_lump_sum", severity="amber", message="Check")
     sdk = Mock()
     sdk.chat.completions_v2.side_effect = HTTPException(status_code=503, detail="ledger unavailable")
-    monkeypatch.setattr(questions, "get_settings", lambda: SimpleNamespace(
-        bhaav_mode="live", key_configured=True, llm_model="sarvam-105b"))
+    live_cfg = SimpleNamespace(
+        bhaav_mode="live", key_configured=True, llm_model="sarvam-105b",
+        max_daily_provider_calls=10, max_daily_spend_paise=10_000, provider_call_ledger=None,
+    )
+    monkeypatch.setattr(questions, "get_settings", lambda: live_cfg)
+    monkeypatch.setattr(ratelimit, "get_settings", lambda: live_cfg)
     monkeypatch.setattr(questions, "get_client", lambda: sdk)
     with pytest.raises(HTTPException) as exc:
-        questions.generate_questions(quote, [], [flag], [])
+        with ratelimit._http_budget_context():
+            questions.generate_questions(quote, [], [flag], [])
     assert exc.value.status_code == 503

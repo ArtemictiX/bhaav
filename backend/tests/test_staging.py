@@ -21,6 +21,7 @@ def live(monkeypatch):
     monkeypatch.setattr(settings, "bhaav_mode", "live")
     monkeypatch.setattr(settings, "sarvam_api_key", "offline-test")
     monkeypatch.setattr(settings, "max_daily_provider_calls", 10)
+    monkeypatch.setattr(settings, "max_daily_spend_paise", 10_000)
     monkeypatch.setattr(client, "_cached_client", lambda *_: pytest.fail("Unexpected provider access"))
     return settings
 
@@ -97,7 +98,7 @@ def test_provider_timeout_is_actionable_without_retry(live, monkeypatch, audio):
         path, file = "/api/rehearse/transcribe", ("test.webm", b"clip", "audio/webm")
     else:
         monkeypatch.setattr(extract, "get_client", lambda: SimpleNamespace(doc_ai=SimpleNamespace(extract=timeout)))
-        path, file = "/api/extract", ("test.png", b"test", "image/png")
+        path, file = "/api/extract", ("test.png", Path(__file__).parents[1].joinpath("fixtures/samples/synthetic_garage/image.png").read_bytes(), "image/png")
     response = TestClient(app).post(path, files={"file": file})
     assert response.status_code == 504 and "timed out" in response.json()["detail"]
     assert "internal context" not in response.text
@@ -113,17 +114,22 @@ def test_deadline_and_provider_budget_across_threadpool(live, monkeypatch):
     async def exercise():
         nonlocal now
         with ratelimit.live_concurrency_guard(request):
-            assert await run_in_threadpool(client.request_options) == {"max_retries": 0, "timeout_in_seconds": 20}
+            assert await run_in_threadpool(
+                lambda: client.request_options(operation="prism", mode="sarvam-prism")
+            ) == {"max_retries": 0, "timeout_in_seconds": 20}
             now += 25
             assert client.request_options(submission=False)["timeout_in_seconds"] == 3
-            assert client.request_options()["timeout_in_seconds"] == 3
+            assert client.request_options(operation="prism", mode="sarvam-prism")["timeout_in_seconds"] == 3
             with pytest.raises(HTTPException) as raised:
-                await run_in_threadpool(client.request_options)
+                await run_in_threadpool(lambda: client.request_options(operation="prism", mode="sarvam-prism"))
             assert raised.value.status_code == 429
             now += 3
             with pytest.raises(TimeoutError):
                 client.request_options(submission=False)
-        assert ratelimit.provider_timeout(20) == 20
+        assert ratelimit.provider_timeout(20, submission=False) == 20
+        with pytest.raises(HTTPException) as standalone:
+            ratelimit.provider_timeout(20, submission=True, operation="prism", mode="sarvam-prism")
+        assert standalone.value.status_code == 429
 
     asyncio.run(exercise())
 

@@ -3,13 +3,14 @@ from __future__ import annotations
 from decimal import Decimal
 from types import SimpleNamespace
 
+from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
 from app.config import get_settings
 from app.main import app
 from app.numbers import extract_currency_amounts, normalize_indic_digits, parse_inr, parse_percent, parse_quantity
-from app.ratelimit import live_concurrency_guard, reset_rate_limits
+from app.ratelimit import _http_budget_context, live_concurrency_guard, reset_rate_limits
 from app.sarvam import questions as q_mod
 from app.sarvam import rehearse as r_mod
 from app.schemas import LineItem, MathFinding, Quote, RehearseMeters, RehearseTurnRequest
@@ -34,6 +35,8 @@ def test_questions_rejects_ungrounded_rupee_amount_and_no_double_retry(monkeypat
     settings = get_settings()
     monkeypatch.setattr(settings, "bhaav_mode", "live")
     monkeypatch.setattr(settings, "sarvam_api_key", "test-live-key")
+    monkeypatch.setattr(settings, "max_daily_provider_calls", 10)
+    monkeypatch.setattr(settings, "max_daily_spend_paise", 10_000)
 
     calls: list[dict] = []
 
@@ -71,7 +74,8 @@ def test_questions_rejects_ungrounded_rupee_amount_and_no_double_retry(monkeypat
         )
     ]
 
-    qs = q_mod.generate_questions(quote, findings, [], [], lang="hi-IN")
+    with _http_budget_context():
+        qs = q_mod.generate_questions(quote, findings, [], [], lang="hi-IN")
     assert len(calls) == 1
     assert calls[0]["reasoning_effort"] == "none"
     assert calls[0]["max_tokens"] == 500
@@ -84,6 +88,8 @@ def test_questions_does_not_retry_on_upstream_http_error(monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "bhaav_mode", "live")
     monkeypatch.setattr(settings, "sarvam_api_key", "test-live-key")
+    monkeypatch.setattr(settings, "max_daily_provider_calls", 10)
+    monkeypatch.setattr(settings, "max_daily_spend_paise", 10_000)
 
     call_count = 0
 
@@ -109,7 +115,8 @@ def test_questions_does_not_retry_on_upstream_http_error(monkeypatch):
             delta=Decimal("20.00"),
         )
     ]
-    qs = q_mod.generate_questions(quote, findings, [], [], lang="en-IN")
+    with _http_budget_context():
+        qs = q_mod.generate_questions(quote, findings, [], [], lang="en-IN")
     assert call_count == 1  # Zero silent double-paid retry!
     assert qs and qs[0].source == "template"
 
@@ -153,6 +160,8 @@ def test_rehearse_rejects_ungrounded_vendor_price_and_no_double_retry(monkeypatc
     settings = get_settings()
     monkeypatch.setattr(settings, "bhaav_mode", "live")
     monkeypatch.setattr(settings, "sarvam_api_key", "test-live-key")
+    monkeypatch.setattr(settings, "max_daily_provider_calls", 10)
+    monkeypatch.setattr(settings, "max_daily_spend_paise", 10_000)
 
     monkeypatch.setattr(
         r_mod,
@@ -192,7 +201,8 @@ def test_rehearse_rejects_ungrounded_vendor_price_and_no_double_retry(monkeypatc
         user_text="सर कृपया इसका ब्रेकअप दिखा दीजिए।",
         generate_audio=False,
     )
-    res = r_mod.step_rehearsal(req)
+    with _http_budget_context():
+        res = r_mod.step_rehearsal(req)
     assert calls == 1
     assert "9,500" not in res.vendor_reply
     assert any("ungrounded rupee figure" in (e.note or "") for e in res.telemetry)
@@ -204,6 +214,7 @@ def test_per_operation_budget_and_audio_size_precheck(monkeypatch):
     monkeypatch.setattr(settings, "bhaav_mode", "live")
     monkeypatch.setattr(settings, "max_daily_live_requests", 100)
     monkeypatch.setattr(settings, "max_daily_provider_calls", 100)
+    monkeypatch.setattr(settings, "max_daily_spend_paise", 10_000)
     monkeypatch.setattr(settings, "max_daily_stt_requests", 1)
     monkeypatch.setattr(settings, "max_audio_mb", 2)
 
@@ -253,6 +264,8 @@ def test_extract_omits_invalid_model_and_wraps_sdk_errors(monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "bhaav_mode", "live")
     monkeypatch.setattr(settings, "sarvam_api_key", "test-live-key")
+    monkeypatch.setattr(settings, "max_daily_provider_calls", 10)
+    monkeypatch.setattr(settings, "max_daily_spend_paise", 10_000)
 
     seen_kwargs: dict = {}
 
@@ -266,7 +279,8 @@ def test_extract_omits_invalid_model_and_wraps_sdk_errors(monkeypatch):
 
     monkeypatch.setattr(ex_mod, "get_client", lambda: SimpleNamespace(doc_ai=FakeDocAi()))
     with pytest.raises(RuntimeError) as exc:
-        ex_mod.run_extract(b"png", "bill.png", "image/png")
+        with _http_budget_context():
+            ex_mod.run_extract(Path(__file__).parents[1].joinpath("fixtures/samples/synthetic_garage/image.png").read_bytes(), "bill.png", "image/png")
     assert "model" not in seen_kwargs
     assert "400 MODEL_INVALID" in str(exc.value)
 

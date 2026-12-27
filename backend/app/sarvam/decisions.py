@@ -123,7 +123,7 @@ def _fallback_105b(
     t0 = time.perf_counter()
     try:
         resp = client.chat.completions_v2(
-            request_options=request_options(),
+            request_options=request_options(operation="llm", mode=settings.llm_model),
             model=settings.llm_model,
             messages=[
                 {"role": "system", "content": "You are a conservative structured classifier. Return ONLY JSON."},
@@ -208,7 +208,14 @@ def decide(
                 model=model,
                 state=state,
                 questions=questions,  # type: ignore[arg-type]
-                request_options={**request_options(), **req_opts},  # type: ignore[arg-type]
+                request_options={
+                    **request_options(
+                        operation="clef" if model == "clef" else "prism",
+                        mode=model,
+                        is_retry=attempt > 0,
+                    ),
+                    **req_opts,
+                },  # type: ignore[arg-type]
             )
             ms = int((time.perf_counter() - t0) * 1000)
             usage = getattr(resp, "usage", None)

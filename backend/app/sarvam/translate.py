@@ -109,7 +109,14 @@ def translate_text(
         else:
             kwargs["mode"] = "formal"
 
-        resp = client.text.translate(**kwargs, request_options=request_options())  # type: ignore[arg-type]
+        resp = client.text.translate(
+            **kwargs,
+            request_options=request_options(
+                operation="translate",
+                mode=settings.translate_model,
+                chars=max(1, len(text)),
+            ),
+        )  # type: ignore[arg-type]
         ms = int((time.perf_counter() - t0) * 1000)
         translated = (getattr(resp, "translated_text", None) or "").strip()
         if not translated:

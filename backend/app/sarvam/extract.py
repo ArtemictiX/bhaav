@@ -5,7 +5,8 @@ import json
 import math
 import re
 import time
-from typing import Any, get_args
+import unicodedata
+from typing import Any, Callable, get_args
 
 import httpx
 from fastapi import HTTPException
@@ -282,7 +283,30 @@ def normalize_extracted_payload(
             (item_type == "discount" and qty is not None and qty < 0)
             or (item_type != "discount" and any(v is not None and v < 0 for v in (amt, rate, qty)))
         )
-        readable = bool(desc) and (amt is not None or rate is not None) and not ambiguous_negative
+        # A dimension alone may be the surviving suffix of a dropped Indic name.
+        # Keep the amount and source text editable rather than guessing a product.
+        dim_match = re.fullmatch(
+            r"(\d+(?:\.\d+)?)\s*(mm|cm|ml|kg|mg|km|gm|g|ltr|l|mtr|ft|inch|in|ton|watt|w)",
+            desc,
+            re.I,
+        )
+        missing_name = False
+        if dim_match and raw_text:
+            raw_dim = re.search(
+                rf"(?<![0-9A-Za-z]){re.escape(dim_match.group(1))}\s*{re.escape(dim_match.group(2))}(?![A-Za-z])",
+                raw_text,
+                re.I,
+            )
+            if raw_dim:
+                prefix = raw_text[: raw_dim.start()]
+                indic_letters = sum(
+                    1
+                    for ch in prefix
+                    if 0x0900 <= ord(ch) <= 0x0D7F and unicodedata.category(ch).startswith("L")
+                )
+                if indic_letters >= 2:
+                    missing_name = True
+        readable = bool(desc) and (amt is not None or rate is not None) and not (ambiguous_negative or missing_name)
         ann_entry = ann_rows[idx - 1] if isinstance(ann_rows, list) and (idx - 1) < len(ann_rows) else None
         conf, bbox = _extract_row_annotation(ann_entry)
         line_items.append(
@@ -335,6 +359,73 @@ def normalize_extracted_payload(
     )
 
 
+MAX_PDF_PAGES = 20
+
+
+class PDFPageCountError(ValueError):
+    """The upload cannot be safely priced before submission."""
+
+
+def count_pdf_pages(data: bytes) -> int:
+    from pypdf import PdfReader
+    from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject, NumberObject
+
+    error = "Cannot verify PDF pages. Upload an unencrypted PDF of up to 20 pages or individual images."
+    if (not data.startswith(b"%PDF-") or not data.rstrip().endswith(b"%%EOF")
+            or re.search(rb"/(?:ObjStm|Encrypt|XRefStm)\b", data)):
+        raise PDFPageCountError(error)
+    try:
+        reader = PdfReader(io.BytesIO(data), strict=True)
+        if reader.is_encrypted or reader.xref_objStm or "/Prev" in reader.trailer:
+            raise PDFPageCountError(error)
+        catalog = reader.trailer["/Root"]
+        if catalog.get("/Type") != "/Catalog":
+            raise PDFPageCountError(error)
+        seen = set()
+
+        def walk(ref, parent=None, depth=0):
+            if not isinstance(ref, IndirectObject) or ref in seen or len(seen) >= 64 or depth > 10:
+                raise PDFPageCountError(error)
+            seen.add(ref)
+            node = ref.get_object()
+            if not isinstance(node, DictionaryObject) or node.get("/Parent") != parent:
+                raise PDFPageCountError(error)
+            if node.get("/Type") == "/Page" and depth and "/Kids" not in node:
+                return 1
+            count, kids = node.get("/Count"), node.get("/Kids")
+            if (node.get("/Type") != "/Pages" or not isinstance(count, NumberObject)
+                    or not 1 <= count <= MAX_PDF_PAGES or not isinstance(kids, ArrayObject)
+                    or not 1 <= len(kids) <= count):
+                raise PDFPageCountError(error)
+            if sum(walk(kid, ref, depth+1) for kid in kids) != count:
+                raise PDFPageCountError(error)
+            return int(count)
+
+        return walk(catalog.raw_get("/Pages"))
+    except Exception:
+        raise PDFPageCountError(error) from None
+
+
+def verified_upload_pages(data: bytes, mime: str) -> int:
+    """Gate both HTTP preflight and direct extraction on the actual content."""
+    if mime == "application/pdf":
+        try:
+            return count_pdf_pages(data)
+        except PDFPageCountError as exc:
+            raise HTTPException(422, str(exc)) from None
+    try:
+        with Image.open(io.BytesIO(data), formats=["PNG", "JPEG", "WEBP"]) as im:
+            if (Image.MIME.get(im.format) != mime or getattr(im, "n_frames", 1) != 1
+                    or im.width * im.height > 25_000_000):
+                raise ValueError
+            im.verify()
+        with Image.open(io.BytesIO(data), formats=["PNG", "JPEG", "WEBP"]) as im:
+            im.load()
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError, OverflowError):
+        raise HTTPException(422, "Upload a valid single image matching the selected file type.") from None
+    return 1
+
+
 def _prepare_extract_image(data: bytes, mime: str) -> tuple[bytes, str]:
     """Enlarge tiny raster crops before the single submission. Preserve normalized row positions."""
     if mime not in {"image/png", "image/jpeg", "image/webp"}:
@@ -363,6 +454,7 @@ def run_extract(
     *,
     sample_id: str | None = None,
     events: list[TelemetryEvent] | None = None,
+    check_connected: Callable[[], None] | None = None,
 ) -> Quote:
     settings = get_settings()
 
@@ -391,11 +483,13 @@ def run_extract(
             "and BHAAV_MODE=live, or pick a preloaded sample."
         )
 
+    verified_pages = verified_upload_pages(image_bytes, mime_type)
+
     cache_key = demo_cache_key(image_bytes, sample_id, "sarvam-vision", f"extract_{settings.extract_mode}_v2")
     cached = cache_get(cache_key) if cache_key else None
     if cached is not None:
         if events is not None:
-            events.append(make_event("Document AI", "sarvam-vision", 0, source="cache", pages=1))
+            events.append(make_event("Document AI", "sarvam-vision", 0, source="cache", pages=verified_pages, mode=settings.extract_mode))
         if isinstance(cached, dict) and "result" in cached:
             return normalize_extracted_payload(cached["result"], annotations=cached.get("annotations"))
         return normalize_extracted_payload(cached)
@@ -405,8 +499,10 @@ def run_extract(
     t0 = time.perf_counter()
     try:
         # Leave model omitted per sarvamai SDK spec (default sarvam-vision-v1; passing "sarvam-vision" returns 400 MODEL_INVALID).
+        if check_connected:
+            check_connected()
         job = client.doc_ai.extract(
-            request_options=request_options(),
+            request_options=request_options(operation="extract", mode=settings.extract_mode, pages=verified_pages),
             file=[("document." + mime_type.split("/")[-1], image_bytes, mime_type)],
             schema=json.dumps(EXTRACT_SCHEMA),
             output_format="json",
@@ -421,24 +517,42 @@ def run_extract(
             ),
         )
 
+        poll_intervals = (0.35, 0.6, 1.0, 1.5)
         deadline = time.perf_counter() + 180
+
+        def read_options() -> dict:
+            if check_connected:
+                check_connected()
+            options = request_options(submission=False)
+            remaining = deadline - time.perf_counter()
+            if remaining <= 0:
+                raise TimeoutError("Document polling deadline reached")
+            options["timeout_in_seconds"] = min(options["timeout_in_seconds"], remaining)
+            return options
+
         status_resp = None
-        while time.perf_counter() < deadline:
-            time.sleep(1.5)
+        poll_idx = 0
+        while True:
+            remaining = deadline - time.perf_counter()
+            if remaining <= 0:
+                raise TimeoutError("Document polling deadline reached")
+            wait_s = poll_intervals[min(poll_idx, len(poll_intervals) - 1)]
+            poll_idx += 1
+            time.sleep(min(wait_s, remaining))
+            if time.perf_counter() >= deadline:
+                raise TimeoutError("Document polling deadline reached")
             status_resp = client.doc_ai.get_status(
-                job.job_id, run_id=job.run_id, request_options=request_options(submission=False)
+                job.job_id, run_id=job.run_id, request_options=read_options()
             )
             if status_resp.status in {"completed", "partially_completed", "failed", "rejected"}:
                 break
-        else:
-            raise TimeoutError("Document polling deadline reached")
 
         if status_resp is None or status_resp.status not in {"completed", "partially_completed"}:
             reason = status_resp.status if status_resp else "timeout"
             raise RuntimeError(f"Sarvam Document AI Extract did not complete (status={reason}).")
 
         results = client.doc_ai.get_results(
-            job.job_id, run_id=job.run_id, format="json", request_options=request_options(submission=False)
+            job.job_id, run_id=job.run_id, format="json", request_options=read_options()
         )
     except (TimeoutError, httpx.TimeoutException):
         raise HTTPException(504, "Document processing timed out. You can enter the rows manually.") from None
@@ -476,6 +590,7 @@ def run_extract(
                 ms,
                 source="live",
                 pages=pages,
+                mode=settings.extract_mode,
                 note=f"mode={settings.extract_mode}, status={status_resp.status}",
             )
         )

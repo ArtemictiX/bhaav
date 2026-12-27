@@ -4,6 +4,7 @@ import json
 from ipaddress import ip_address
 from typing import Any, Literal
 
+from anyio import from_thread
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
@@ -18,7 +19,7 @@ from app.diff_engine import budget_preview, compare_quotes, prepare_service_note
 from app.schemas import BudgetPreviewRequest, ServiceRequest
 from app.india_rules import audit_india_rules
 from app.math_engine import audit_math, audit_totals, build_verdict_text
-from app.ratelimit import check_and_increment_upload, live_concurrency_guard
+from app.ratelimit import check_and_increment_upload, live_concurrency_guard, validate_public_budget
 from app.sarvam.content_studio import (
     MAX_FAMILY_VOICE_BODY_BYTES,
     content_studio_live_available,
@@ -27,7 +28,7 @@ from app.sarvam.content_studio import (
 )
 from app.sarvam.decisions import audit_quote_with_prism, map_decisions_to_flags
 from app.sarvam.dictate import DEFAULT_FIXTURE_SAMPLE, dictate_line_items
-from app.sarvam.extract import run_extract
+from app.sarvam.extract import run_extract, verified_upload_pages
 from app.sarvam.token_factory import suggest_compare_matches
 from app.sarvam.voice_agent import CallRequest, CallScript, practice_call
 from app.sarvam.samvaad import router as samvaad_router, voice_available
@@ -131,6 +132,7 @@ async def _read_upload(file: UploadFile) -> tuple[bytes, str, str]:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
     norm_mime = "image/jpeg" if content_type == "image/jpg" else content_type
     filename = f"upload.{ALLOWED_MIME_TYPES[content_type]}"
+    await run_in_threadpool(verified_upload_pages, data, norm_mime)
     return data, filename, norm_mime
 
 
@@ -312,6 +314,9 @@ def ready() -> dict[str, str]:
         raise HTTPException(503, "Live mode requires a configured provider.")
     if settings.bhaav_mode == "live" and min(settings.max_daily_live_requests, settings.max_daily_provider_calls) <= 0:
         raise HTTPException(503, "Live requests are disabled by the configured budget.")
+    if settings.bhaav_mode == "live" and settings.max_daily_spend_paise is not None and settings.max_daily_spend_paise <= 0:
+        raise HTTPException(503, "Live requests are disabled by the configured spend budget.")
+    validate_public_budget()
     for sample in ("synthetic_garage", "synthetic_landlord", "synthetic_contractor",
                    "synthetic_hospital", "synthetic_import", "synthetic_export"):
         for name in ("meta.json", "image.png", "preflight.json", "extract.json", "audit.json"):
@@ -369,7 +374,7 @@ async def extract_endpoint(
     try:
         with live_concurrency_guard(request):
             check_and_increment_upload(request, op="extract")
-            quote = await run_in_threadpool(run_extract, data, filename, mime, sample_id=sample_id, events=events)
+            quote = await _extract_connected(request, data, filename, mime, sample_id, events)
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"quote": quote.model_dump(), "telemetry": [e.model_dump() for e in events]}
@@ -393,6 +398,14 @@ async def _require_connected(request: Request) -> None:
     """Avoid starting another paid stage after the browser has left."""
     if await request.is_disconnected():
         raise HTTPException(status_code=499, detail="Client disconnected.")
+
+
+async def _extract_connected(request: Request, data: bytes, filename: str, mime: str,
+                             sample_id: str | None, events: list[TelemetryEvent]) -> Quote:
+    return await run_in_threadpool(
+        run_extract, data, filename, mime, sample_id=sample_id, events=events,
+        check_connected=lambda: from_thread.run(_require_connected, request),
+    )
 
 
 @app.post("/api/analyze", response_model=AnalyzeResponse)
@@ -439,7 +452,7 @@ async def analyze_endpoint(
 
         await _require_connected(request)
         try:
-            quote = await run_in_threadpool(run_extract, data, filename, mime, sample_id=sample_id, events=events)
+            quote = await _extract_connected(request, data, filename, mime, sample_id, events)
         except RuntimeError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

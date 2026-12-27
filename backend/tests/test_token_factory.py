@@ -124,9 +124,10 @@ def test_bidirectional_tie_never_returns_ambiguous_then_clear():
 def test_live_embeddinggemma2_prefix_bilingual_matching_and_ambiguity(monkeypatch):
     captured: dict = {}
 
-    def _fake_stream(self, method, url, headers=None, json=None):
+    def _fake_stream(self, method, url, headers=None, json=None, timeout=None):
         captured["url"] = url
         captured["json"] = json
+        captured["timeout"] = timeout
         vecs = [
             _unit_vec(0),                 # e1: मज़दूरी
             _unit_vec(1),                 # e2: Putty work
@@ -137,18 +138,19 @@ def test_live_embeddinggemma2_prefix_bilingual_matching_and_ambiguity(monkeypatc
         payload = {"data": [{"index": i, "embedding": v} for i, v in enumerate(vecs)], "usage": {"prompt_tokens": 42}}
         return _FakeStreamCtx(200, [json_bytes := __import__("json").dumps(payload).encode("utf-8")])
 
-    monkeypatch.setattr(httpx.Client, "stream", _fake_stream)
-    monkeypatch.setattr(
-        tf,
-        "get_settings",
-        lambda: SimpleNamespace(
-            bhaav_mode="live",
-            key_configured=True,
-            sarvam_api_key="test-key",
-            max_daily_provider_calls=10,
-            provider_call_ledger=None,
-        ),
+    from app import ratelimit
+
+    live_cfg = SimpleNamespace(
+        bhaav_mode="live",
+        key_configured=True,
+        sarvam_api_key="test-key",
+        max_daily_provider_calls=10,
+        max_daily_spend_paise=10_000,
+        provider_call_ledger=None,
     )
+    monkeypatch.setattr(httpx.Client, "stream", _fake_stream)
+    monkeypatch.setattr(tf, "get_settings", lambda: live_cfg)
+    monkeypatch.setattr(ratelimit, "get_settings", lambda: live_cfg)
 
     from app.schemas import CompareMatchRequest
 
@@ -164,8 +166,11 @@ def test_live_embeddinggemma2_prefix_bilingual_matching_and_ambiguity(monkeypatc
             {"id": "f3", "description": "Wall putty coat B"},
         ],
     })
-    res = tf.suggest_compare_matches(req)
+    with ratelimit._http_budget_context():
+        res = tf.suggest_compare_matches(req)
     assert captured["url"] == tf.EMBEDDINGS_URL
+    assert 0 < captured["timeout"] <= 20.0
+    assert tf._get_embeddings_client() is tf._get_embeddings_client()
     assert captured["json"]["model"] == "embeddinggemma-2"
     assert all(x.startswith("task: sentence similarity | query: ") for x in captured["json"]["input"])
     assert res.source == "live"
@@ -192,7 +197,7 @@ def test_malformed_redirect_overflow_and_oversize_embeddings_abstain(monkeypatch
     monkeypatch.setattr(
         httpx.Client,
         "stream",
-        lambda self, method, url, headers=None, json=None: _FakeStreamCtx(status_code, chunks),
+        lambda self, method, url, headers=None, json=None, timeout=None: _FakeStreamCtx(status_code, chunks),
     )
     monkeypatch.setattr(
         tf,

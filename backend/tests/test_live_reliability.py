@@ -220,8 +220,13 @@ def test_sanitizer_hides_transparent_pixels_and_preserves_existing_slot(tmp_path
 ])
 def test_one_bad_decision_keeps_other_rows_without_paid_fallback(monkeypatch, invalid):
     from unittest.mock import Mock
+    from app.config import get_settings
+    from app.ratelimit import _http_budget_context
     from app.sarvam import decisions
 
+    settings = get_settings()
+    monkeypatch.setattr(settings, "max_daily_provider_calls", 10)
+    monkeypatch.setattr(settings, "max_daily_spend_paise", 10_000)
     client = Mock()
     client.decisions.create.return_value.answers = {
         "r1_flag": invalid,
@@ -230,7 +235,8 @@ def test_one_bad_decision_keeps_other_rows_without_paid_fallback(monkeypatch, in
     }
     monkeypatch.setattr(decisions, "get_client", lambda: client)
     quote = Quote(line_items=[LineItem(id="r1"), LineItem(id="r2")])
-    flags, _ = decisions.audit_quote_with_prism(quote, [])
+    with _http_budget_context():
+        flags, _ = decisions.audit_quote_with_prism(quote, [])
     assert flags[0].label == "abstain"
     assert flags[1].label == "cannot_judge"
     assert flags[1].confidence == 0.95

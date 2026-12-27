@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     max_uploads_per_ip_per_day: int = 10
     max_daily_live_requests: int = 200
     max_daily_provider_calls: int = 400
+    max_daily_spend_paise: int | None = None
     provider_call_ledger: Path | None = None
     max_daily_extract_requests: int = 60
     max_daily_llm_requests: int = 120

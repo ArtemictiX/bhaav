@@ -40,9 +40,13 @@ def test_languages_endpoint_and_mayura_cost_estimate():
 
 
 def test_translate_preserves_rupee_amounts_and_rejects_numeric_drift(monkeypatch):
+    from app.ratelimit import _http_budget_context
+
     settings = get_settings()
     monkeypatch.setattr(settings, "bhaav_mode", "live")
     monkeypatch.setattr(settings, "sarvam_api_key", "test-key")
+    monkeypatch.setattr(settings, "max_daily_provider_calls", 10)
+    monkeypatch.setattr(settings, "max_daily_spend_paise", 10_000)
 
     src_text = "On this ₹18880 estimate, we found a ₹400 arithmetic discrepancy."
 
@@ -52,7 +56,8 @@ def test_translate_preserves_rupee_amounts_and_rejects_numeric_drift(monkeypatch
 
     monkeypatch.setattr(t_mod, "get_client", lambda: SimpleNamespace(text=GoodTranslate()))
     events: list = []
-    out, src = translate_text(src_text, "bn-IN", events=events)
+    with _http_budget_context():
+        out, src = translate_text(src_text, "bn-IN", events=events)
     assert src == "live"
     assert "₹18880" in out and "₹400" in out
     assert events and events[0].model == "mayura:v1"
@@ -64,7 +69,8 @@ def test_translate_preserves_rupee_amounts_and_rejects_numeric_drift(monkeypatch
 
     monkeypatch.setattr(t_mod, "get_client", lambda: SimpleNamespace(text=DriftedTranslate()))
     events2: list = []
-    out2, src2 = translate_text(src_text, "bn-IN", events=events2)
+    with _http_budget_context():
+        out2, src2 = translate_text(src_text, "bn-IN", events=events2)
     assert src2 == "abstain"
     assert out2 == src_text
     assert any("altered rupee amounts" in (e.note or "") for e in events2)
@@ -126,30 +132,40 @@ def test_currency_extractor_recognizes_native_indic_rupee_words():
 
 
 def test_translate_allows_sov_clause_reordering_with_exact_rupee_multiset(monkeypatch):
+    from app.ratelimit import _http_budget_context
+
     settings = get_settings()
     monkeypatch.setattr(settings, "bhaav_mode", "live")
     monkeypatch.setattr(settings, "sarvam_api_key", "test-key")
+    monkeypatch.setattr(settings, "max_daily_provider_calls", 10)
+    monkeypatch.setattr(settings, "max_daily_spend_paise", 10_000)
 
     class ReorderedTranslate:
         def translate(self, **kwargs):
             return SimpleNamespace(translated_text="400 টাকার পার্থক্য 18,880 টাকার মোট থেকে।")
 
     monkeypatch.setattr(t_mod, "get_client", lambda: SimpleNamespace(text=ReorderedTranslate()))
-    out, src = translate_text("Total ₹18,880 differs by ₹400.", "bn-IN")
+    with _http_budget_context():
+        out, src = translate_text("Total ₹18,880 differs by ₹400.", "bn-IN")
     assert src == "live"
     assert "400" in out and "18,880" in out
 
 
 @pytest.fixture
 def offline_sdk(monkeypatch):
+    from app.ratelimit import _http_budget_context
+
     settings = get_settings()
     monkeypatch.setattr(settings, "bhaav_mode", "live")
     monkeypatch.setattr(settings, "sarvam_api_key", "mock-only")
     monkeypatch.setattr(settings, "translate_model", "mayura:v1")
+    monkeypatch.setattr(settings, "max_daily_provider_calls", 50)
+    monkeypatch.setattr(settings, "max_daily_spend_paise", 50_000)
     sdk = Mock()
     monkeypatch.setattr(t_mod, "get_client", lambda: sdk)
     monkeypatch.setattr(r_mod, "get_client", lambda: sdk)
-    return sdk
+    with _http_budget_context():
+        yield sdk
 
 
 @pytest.mark.parametrize(("lang", "word"), [

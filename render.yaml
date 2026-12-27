@@ -24,6 +24,8 @@ services:
         value: "120"
       - key: MAX_DAILY_PROVIDER_CALLS
         value: "0"
+      - key: MAX_DAILY_SPEND_PAISE
+        value: "0"
       - key: MAX_DAILY_EXTRACT_REQUESTS
         value: "40"
       - key: MAX_DAILY_LLM_REQUESTS

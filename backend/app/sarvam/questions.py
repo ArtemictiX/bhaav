@@ -255,11 +255,18 @@ def generate_questions(
         )
         # Only fall back on TypeError (SDK kwarg mismatch); never silently double-bill on HTTP/network errors.
         try:
-            resp = client.chat.completions_v2(**kwargs, reasoning_effort="none", request_options=request_options())  # type: ignore[arg-type]
+            resp = client.chat.completions_v2(
+                **kwargs,
+                reasoning_effort="none",
+                request_options=request_options(operation="llm", mode=settings.llm_model),
+            )  # type: ignore[arg-type]
         except TypeError as exc:
             if "unexpected keyword argument 'reasoning_effort'" not in str(exc):
                 raise
-            resp = client.chat.completions_v2(**kwargs, request_options=request_options())  # type: ignore[arg-type]
+            resp = client.chat.completions_v2(
+                **kwargs,
+                request_options=request_options(operation="llm", mode=settings.llm_model, is_retry=True),
+            )  # type: ignore[arg-type]
 
         ms = int((time.perf_counter() - t0) * 1000)
         content = resp.choices[0].message.content or "{}"  # type: ignore[union-attr]

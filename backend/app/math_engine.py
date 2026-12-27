@@ -136,6 +136,41 @@ def _inclusive_unit_prices(quote: Quote) -> bool:
     return gross == total
 
 
+def _itemized_gst_labels(quote: Quote, amounts: list[Decimal], tax_total: Decimal) -> set[str]:
+    """Recognize complete per-item schedules without guessing which rows are taxed."""
+    if len(amounts) < 2 or len(amounts) != len(quote.line_items) or min(amounts) <= 0:
+        return set()
+    bases = set(amounts)
+    subtotal = sum(amounts, Decimal(0))
+    if (
+        len(bases) != len(amounts) or quote.discount
+        or quote.subtotal_stated != subtotal or quote.total_stated is None
+        or _mismatch(subtotal + tax_total, quote.total_stated)
+    ):
+        return set()
+    covered: dict[str, set[Decimal]] = defaultdict(set)
+    rates_by_key: dict[tuple[str, Decimal], Decimal] = {}
+    for tax in quote.tax_lines:
+        label = _norm_desc(tax.label)
+        base = tax.taxable_base
+        if (base is None or base not in bases or base in covered[label]
+                or tax.rate_percent is None or tax.rate_percent <= 0
+                or tax.amount != _q(base * tax.rate_percent / Decimal(100))):
+            return set()
+        covered[label].add(base)
+        rates_by_key[(label, base)] = tax.rate_percent
+    labels = set(covered)
+    if labels not in ({"igst"}, {"gst"}, {"cgst", "sgst"}):
+        return set()
+    if not all(group == bases for group in covered.values()):
+        return set()
+    if labels == {"cgst", "sgst"} and any(
+        rates_by_key[("cgst", b)] != rates_by_key[("sgst", b)] for b in bases
+    ):
+        return set()
+    return labels
+
+
 def audit_math(quote: Quote) -> tuple[list[MathFinding], MathStatus]:
     """Deterministic arithmetic audit of a Quote. Zero LLM involvement."""
     findings: list[MathFinding] = []
@@ -440,9 +475,20 @@ def audit_math(quote: Quote) -> tuple[list[MathFinding], MathStatus]:
             continue
         line_base = taxable_base if tax.taxable_base is None else _q(tax.taxable_base)
         if tax.rate_percent is not None and tax.amount is not None and line_base >= 0:
-            expected_tax = _q(line_base * tax.rate_percent / Decimal("100"))
+            exact_tax = line_base * tax.rate_percent / Decimal("100")
+            expected_tax = _q(exact_tax)
             actual_tax = _q(tax.amount)
             delta = _q(actual_tax - expected_tax)
+            # A tie rounded down is one paisa below half-up, never an overcharge.
+            if exact_tax - actual_tax == Decimal("0.005") and delta == Decimal("-0.01"):
+                tax_incomplete = True
+                findings.append(MathFinding(
+                    code="TAX_INCONCLUSIVE", severity="amber", tax_index=idx,
+                    expected=expected_tax, actual=actual_tax, delta=delta,
+                    message=f"{tax.label} comes to ₹{exact_tax.normalize():f} before rounding. "
+                            f"The bill shows ₹{actual_tax}. Rounding half up gives ₹{expected_tax}.",
+                ))
+                continue
             if _mismatch(expected_tax, actual_tax):
                 has_red = True
                 findings.append(
@@ -461,9 +507,12 @@ def audit_math(quote: Quote) -> tuple[list[MathFinding], MathStatus]:
                     )
                 )
 
+    itemized = set()
+    if not (inclusive_rows or has_red or has_unreadable or gross_rows or tax_incomplete):
+        itemized = _itemized_gst_labels(quote, item_amounts, tax_total)
     double_gst_flagged = False
     for (norm_label, rate_key), idxs in seen_taxes.items():
-        if len(idxs) > 1:
+        if len(idxs) > 1 and norm_label not in itemized:
             double_gst_flagged = True
             findings.append(
                 MathFinding(

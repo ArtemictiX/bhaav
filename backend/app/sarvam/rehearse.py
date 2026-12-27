@@ -246,7 +246,7 @@ def _synthesize_tts(
     t0 = time.perf_counter()
     try:
         resp = client.text_to_speech.convert(
-            request_options=request_options(),
+            request_options=request_options(operation="tts", mode="bulbul:v4-flash", chars=max(1, len(text))),
             text=text,
             language_code=lang,
             speaker=speaker,  # type: ignore[arg-type]
@@ -290,7 +290,7 @@ def _synthesize_tts(
         try:
             v3_speaker = V3_FALLBACK_SPEAKERS.get(lang, "aditya")
             resp = client.text_to_speech.convert(
-                request_options=request_options(),
+                request_options=request_options(operation="tts", mode="bulbul:v3", chars=max(1, len(text))),
                 text=text,
                 language_code=lang,
                 speaker=v3_speaker,  # type: ignore[arg-type]
@@ -610,11 +610,18 @@ def step_rehearsal(req: RehearseTurnRequest) -> RehearseTurnResponse:
         )
         # Only fall back on TypeError (SDK kwarg mismatch); never double-bill on transient API errors.
         try:
-            resp = client.chat.completions_v2(**kwargs, reasoning_effort="none", request_options=request_options())  # type: ignore[arg-type]
+            resp = client.chat.completions_v2(
+                **kwargs,
+                reasoning_effort="none",
+                request_options=request_options(operation="llm", mode="sarvam-105b-conversations"),
+            )  # type: ignore[arg-type]
         except TypeError as exc:
             if "unexpected keyword argument 'reasoning_effort'" not in str(exc):
                 raise
-            resp = client.chat.completions_v2(**kwargs, request_options=request_options())  # type: ignore[arg-type]
+            resp = client.chat.completions_v2(
+                **kwargs,
+                request_options=request_options(operation="llm", mode="sarvam-105b-conversations", is_retry=True),
+            )  # type: ignore[arg-type]
         ms = int((time.perf_counter() - t0) * 1000)
         reply_text = (resp.choices[0].message.content or "").strip()  # type: ignore[union-attr]
         events.append(make_event("Sarvam 105B", "sarvam-105b-conversations", ms, source="live"))
@@ -637,15 +644,20 @@ def step_rehearsal(req: RehearseTurnRequest) -> RehearseTurnResponse:
 
     fallback_reply, tip, chips = _fixture_vendor_reply(req, meters)
     ungrounded_price = not _grounded_reply(reply_text, req.row_amount)
-    if not reply_text or not is_valid_tts_script(reply_text, req.lang) or ungrounded_price:
-        if ungrounded_price:
+    too_long = len(reply_text) > 400
+    if not reply_text or too_long or not is_valid_tts_script(reply_text, req.lang) or ungrounded_price:
+        if ungrounded_price or too_long:
             events.append(
                 make_event(
                     "Sarvam 105B",
                     "sarvam-105b-conversations",
                     0,
                     source="template",
-                    note="rejected ungrounded rupee figure; used deterministic reply",
+                    note=(
+                        "rejected overlong reply (>400 chars); used deterministic reply"
+                        if too_long and not ungrounded_price
+                        else "rejected ungrounded rupee figure; used deterministic reply"
+                    ),
                 )
             )
         reply_text = fallback_reply
@@ -704,7 +716,7 @@ def transcribe_rehearsal_audio(
     )
     if codec:
         kwargs["input_audio_codec"] = codec
-    options = request_options()
+    options = request_options(operation="stt", mode="saaras:v4")
     try:
         resp = client.speech_to_text.transcribe(**kwargs, request_options=options)  # type: ignore[arg-type]
     except (TimeoutError, httpx.TimeoutException):

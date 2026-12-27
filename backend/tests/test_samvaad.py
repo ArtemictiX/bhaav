@@ -27,7 +27,7 @@ def local(tmp_path, monkeypatch):
                         sarvam_voice_agent_api_key="offline-voice-test", sarvam_voice_agent_org_id="test",
                         sarvam_voice_agent_app_id="test", sarvam_voice_agent_workspace_id="test",
                         samvaad_enabled=True, samvaad_session_limit=3, samvaad_ledger=path,
-                        max_daily_provider_calls=3, max_daily_live_requests=5,
+                        max_daily_provider_calls=3, max_daily_spend_paise=10_000, max_daily_live_requests=5,
                         require_https_origins=False, cors_origins="http://localhost:5173")
     monkeypatch.setattr(voice, "get_settings", lambda: settings)
     monkeypatch.setattr(ratelimit, "get_settings", lambda: settings)

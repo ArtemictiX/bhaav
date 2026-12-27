@@ -1,6 +1,7 @@
 from decimal import Decimal
 from types import SimpleNamespace
 
+from pathlib import Path
 import pytest
 from fastapi import HTTPException
 
@@ -157,6 +158,7 @@ def test_proxy_safe_rate_limit_and_global_circuit_breaker(monkeypatch):
     monkeypatch.setattr(settings, "max_uploads_per_ip_per_day", 5)
     monkeypatch.setattr(settings, "max_daily_live_requests", 2)
     monkeypatch.setattr(settings, "max_daily_provider_calls", 10)
+    monkeypatch.setattr(settings, "max_daily_spend_paise", 10_000)
     monkeypatch.setattr(settings, "trusted_proxy_ips", "10.0.0.1")
 
     req1 = SimpleNamespace(client=SimpleNamespace(host="10.0.0.1"), headers={"x-forwarded-for": "1.2.3.4"})
@@ -353,6 +355,7 @@ def test_n2_no_raw_gstin_in_schema_quote_extract_cache_or_smoke(monkeypatch, tmp
     monkeypatch.setattr(settings, "bhaav_mode", "live")
     monkeypatch.setattr(settings, "sarvam_api_key", "test-key")
     monkeypatch.setattr(settings, "max_daily_provider_calls", 10)
+    monkeypatch.setattr(settings, "max_daily_spend_paise", 10_000)
     monkeypatch.setattr(type(settings), "cache_dir", property(lambda self: tmp_path / "cache"))
     monkeypatch.setattr(type(settings), "raw_fixtures_dir", property(lambda self: tmp_path / "raw"))
 
@@ -382,7 +385,7 @@ def test_n2_no_raw_gstin_in_schema_quote_extract_cache_or_smoke(monkeypatch, tmp
     monkeypatch.setattr(extract_mod, "demo_cache_key", lambda *a, **kw: "unit_n2_cache_key")
 
     client = TestClient(app)
-    resp = client.post("/api/extract", files={"file": ("bill.png", b"\x89PNG\r\n\x1a\n1234", "image/png")})
+    resp = client.post("/api/extract", files={"file": ("bill.png", Path(__file__).parents[1].joinpath("fixtures/samples/synthetic_garage/image.png").read_bytes(), "image/png")})
     assert resp.status_code == 200
     body_text = resp.text
     assert synthetic_gstin not in body_text
