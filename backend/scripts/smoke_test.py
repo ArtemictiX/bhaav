@@ -508,6 +508,46 @@ def test_translate() -> None:
         sys.exit(1)
 
 
+def check_priced_lines(path: Path, consent: bool) -> None:
+    """One private, explicitly authorised recording. No transcript or audio output."""
+    import io
+    import wave
+    from decimal import Decimal
+
+    from app.sarvam.dictate import dictate_line_items
+
+    if not consent:
+        raise SystemExit(2)
+    try:
+        with path.open("rb") as src:
+            raw = src.read(900_001)
+        if len(raw) > 900_000:
+            raise ValueError
+        with wave.open(io.BytesIO(raw), "rb") as wav:
+            frames = wav.getnframes()
+            if ((wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) != (1, 2, 16000)
+                    or not 0 < frames <= 25 * 16000):
+                raise ValueError
+            pcm = wav.readframes(frames)
+            if len(pcm) != frames * 2 or not any(pcm):
+                raise ValueError
+    except (OSError, EOFError, ValueError, wave.Error):
+        print("Use a non-silent 16 kHz mono PCM16 WAV up to 25 seconds.")
+        raise SystemExit(2) from None
+
+    clean = io.BytesIO()
+    with wave.open(clean, "wb") as wav:
+        wav.setparams((1, 2, 16000, 0, "NONE", ""))
+        wav.writeframes(pcm)
+    res = dictate_line_items(clean.getvalue(), "items.wav", "audio/wav", lang="en-IN")
+    rows = [(r.description.casefold().strip(), r.amount) for r in res.items]
+    if (res.source != "live" or res.degraded or any(r.needs_review for r in res.items)
+            or rows != [("wiring", Decimal("1700")), ("visit fee", Decimal("300"))]):
+        print("FAIL: expected two verified item names and amounts from live Dictate.")
+        raise SystemExit(1)
+    print("PASS: two priced Dictate rows matched. No recording or transcript saved by this check.")
+
+
 def test_dictate() -> None:
     from app.sarvam.dictate import dictate_line_items
 
@@ -517,11 +557,10 @@ def test_dictate() -> None:
         sys.exit(2)
     raw = clip_path.read_bytes()
     res = dictate_line_items(raw, "synthetic_hi.mp3", "audio/mpeg", lang="hi-IN")
-    out = _save_raw("dictate", res.model_dump(mode="json"))
-    print(f"[dictate] {res.source} OK chars={len(res.cleaned_text)} rows={len(res.items)} -> {out}")
     if res.source != "live" or not (res.cleaned_text.strip() or res.transcript.strip()):
         print("ERROR: Dictate transcription smoke test did not return non-empty live transcript.")
         sys.exit(1)
+    print("PASS: bundled verdict transcription only. Priced lines untested.")
 
 
 def test_token_factory() -> None:
@@ -658,9 +697,12 @@ def main(argv: list[str] | None = None) -> None:
         help="Required explicit per-run CLI integer-paise spend ceiling (100 paise = ₹1.00; upfront batch refusal).",
     )
     parser.add_argument("--ref-audio", default=None, help="Own-voice mono 16-bit PCM WAV path for --layer content_studio only.")
-    parser.add_argument("--i-confirm-own-voice", action="store_true", help="Required affirmative consent flag for --layer content_studio.")
+    parser.add_argument("--i-confirm-own-voice", action="store_true", help="Required for own-voice Content Studio and --dictate-lines.")
     parser.add_argument("--confirm-script-sha256", default=None, help="Exact SHA-256 of previewed script for --layer content_studio.")
+    parser.add_argument("--dictate-lines", type=Path, help="Own WAV saying Wiring 1700 and visit fee 300")
     args = parser.parse_args(argv)
+    if args.dictate_lines is not None and (args.layer != "dictate" or not args.i_confirm_own_voice):
+        parser.error("--dictate-lines requires --layer dictate and --i-confirm-own-voice")
 
     settings = get_settings()
     if not settings.key_configured:
@@ -714,7 +756,8 @@ def main(argv: list[str] | None = None) -> None:
         "stt": test_stt,
         "translate": test_translate,
         "rehearse": test_rehearse,
-        "dictate": test_dictate,
+        "dictate": (lambda: check_priced_lines(args.dictate_lines, args.i_confirm_own_voice))
+        if args.dictate_lines is not None else test_dictate,
         "token_factory": test_token_factory,
         "content_studio": lambda: test_content_studio(args.ref_audio, args.i_confirm_own_voice, args.confirm_script_sha256),
     }
