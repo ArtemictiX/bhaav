@@ -235,7 +235,13 @@ def _run_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
 
 
 @router.get("/api/mcp")
-def mcp_info() -> dict[str, Any]:
+def mcp_info(request: Request) -> dict[str, Any]:
+    # This stateless server supports JSON POSTs, not standalone SSE streams.
+    # Never send the browser help payload to a streamable HTTP listener.
+    if any(media.split(";", 1)[0].strip().lower() == "text/event-stream"
+           for header in request.headers.getlist("accept") for media in header.split(",")):
+        from fastapi import HTTPException
+        raise HTTPException(405, "Use JSON-RPC POST for this connector.", headers={"Allow": "POST"})
     return {
         "name": SERVER_INFO["name"],
         "version": SERVER_INFO["version"],

@@ -36,6 +36,15 @@ def test_cowork_discovery_and_unchanged_total_walkthrough():
     assert data["billing_question"] and not data["has_conflict"]
 
 
+def test_streamable_http_listener_receives_405_and_can_discover_by_post():
+    headers = {"Accept": "application/json, text/event-stream"}
+    listener = client.get("/api/mcp", headers=headers)
+    assert listener.status_code == 405 and listener.headers["allow"] == "POST"
+    reply = client.post("/api/mcp", headers=headers,
+                        json={"jsonrpc": "2.0", "method": "tools/list", "id": 12})
+    assert reply.status_code == 200 and len(reply.json()["result"]["tools"]) == 3
+
+
 def test_mcp_info_initialize_and_read_only_tool_annotations():
     info = client.get("/api/mcp")
     assert info.status_code == 200
