@@ -67,6 +67,9 @@ function formatErrorDetail(detail: unknown, fallback: string): string {
   return fallback
 }
 
+// Only reads and these deterministic checks are safe to repeat after losing a reply.
+const repeatableChecks = new Set(['/api/compare', '/api/compare/receipt', '/api/budget-preview'])
+
 async function requestJson<T>(
   path: string,
   init: RequestInit = {},
@@ -101,15 +104,15 @@ async function requestJson<T>(
       if (controller.signal.aborted || !(err instanceof SyntaxError)) throw err
     }
   } catch (err: unknown) {
-    if (timedOut) {
-      throw new Error(
-        `Request timed out after ${Math.round(timeoutMs / 1000)}s. The server may still be waking up, or your connection dropped. Wait a moment and try again.`,
-      )
-    }
-    if (externalSignal?.aborted) {
-      throw err
-    }
-    throw new Error('Could not reach the BHAAV API server. Check your connection and retry.')
+    if (externalSignal?.aborted) throw err
+    const reason = timedOut
+      ? `Request timed out after ${Math.round(timeoutMs / 1000)}s.`
+      : 'Connection to BHAAV lost.'
+    const safe = (init.method ?? 'GET') === 'GET' || repeatableChecks.has(path)
+    const guidance = safe
+      ? 'The server may still be waking up. Check your connection and try again in a moment.'
+      : 'The request may have gone through. Repeating it in live mode could cost more credits.'
+    throw new Error(`${reason} ${guidance}`)
   } finally {
     window.clearTimeout(timer)
     externalSignal?.removeEventListener('abort', onExternalAbort)

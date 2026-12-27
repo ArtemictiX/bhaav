@@ -184,7 +184,7 @@ try {
           if (action === 'cancel') {
             await press(form.getByText('Cancel check'))
             await form.getByText(/Check cancelled/).waitFor()
-            if (width >= 600) assert.equal(await button.evaluate(el => document.activeElement === el), true)
+            if (width >= 600) await button.and(page.locator(':focus')).waitFor()
           }
           if (action === 'edit') {
             await payment.fill('1700.00')
@@ -193,7 +193,7 @@ try {
           }
           if (action === 'timeout') {
             await alert.waitFor({timeout:18000})
-            assert.match(await alert.innerText(), /timed out after 15s/)
+            assert.match(await alert.innerText(), /timed out after 15s.*waking up.*try again/)
           }
           assert.equal(posts - before, 1)
           assert.ok(await button.isEnabled())

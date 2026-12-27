@@ -37,22 +37,32 @@ globalThis.fetch = async (_, { signal }) => {
     }),
   }
 }
-for (const [run, ms] of [
-  [api.fetchHealth, 90000],
-  [api.fetchSamples, 90000],
+const stalled = globalThis.fetch
+for (const [run, ms, safe = false] of [
+  [api.fetchHealth, 90000, true],
+  [api.fetchSamples, 90000, true],
   [() => api.analyzeSample('synthetic_garage', 'en-IN'), 240000],
   [() => api.translateDraftApi('Hello', 'ta-IN'), 35000],
-  [() => api.compareQuotesApi({}, {}), 15000],
-  [() => api.checkReceipt({}, {}, '1700', new AbortController().signal), 15000],
+  [() => api.compareQuotesApi({}, {}), 15000, true],
+  [() => api.checkReceipt({}, {}, '1700', new AbortController().signal), 15000, true],
 ]) {
   const before = requests
   const pending = run()
   await Promise.resolve()
   assert.equal(deadline, ms)
   expire()
-  await assert.rejects(pending, /timed out/)
+  const checkGuidance = (err) => {
+    assert.equal(/try again|retry/i.test(err.message), safe)
+    assert.equal(/may have gone through.*credits/.test(err.message), !safe)
+    return true
+  }
+  await assert.rejects(pending, err => /timed out/.test(err.message) && checkGuidance(err))
   assert.equal(expire, null)
   assert.equal(requests, before + 1)
+  globalThis.fetch = async () => { requests++; throw new TypeError('Failed to fetch') }
+  await assert.rejects(run(), checkGuidance)
+  assert.equal(requests, before + 2)
+  globalThis.fetch = stalled
 }
 const controller = new AbortController()
 const pending = api.fetchSamples(controller.signal)
