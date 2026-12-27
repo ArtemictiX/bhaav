@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     max_daily_provider_calls: int = 400
     max_daily_spend_paise: int | None = None
     provider_call_ledger: Path | None = None
+    spend_store_url: str | None = None
+    spend_store_token: SecretStr | None = None
+    max_lifetime_spend_paise: int | None = None
     max_daily_extract_requests: int = 60
     max_daily_llm_requests: int = 120
     max_daily_tts_requests: int = 80

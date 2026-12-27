@@ -56,7 +56,16 @@ For an approved single-host pilot, set `MAX_DAILY_SPEND_PAISE` to a positive int
 
 The estimate budget preview uses deterministic server arithmetic. Check `budget_preview` in health before offering the UI. The target stays out of provider requests and the copyable vendor message. A preview leaves taxes unchanged and never records savings. Test a conflicting estimate, duplicate selections, and an edit while a preview is pending.
 
-Keep public paid traffic disabled until a separate live budget is approved and a durable spending control is verified. Confirm proxy addresses before setting `TRUSTED_PROXY_IPS`. With no trusted proxies, clients behind a shared proxy can share a quota. CORS is a browser policy and provides no spending guarantee. Use only reviewed, redacted documents for the [benchmark](backend/BENCHMARK.md).
+### External spending ledger for a free web host
+
+Keep fixture mode until the external ledger passes the restart test. The optional Upstash REST adapter applies to HTTP provider submissions. Keep separate voice-agent and cloning features off. A local CLI batch uses its own budget and does not share the external ceiling.
+
+1. Use a private Redis database with eviction disabled. Initialise once in its console with `SET bhaav:provider:v1 00000000:0:0:0 NX`. Never reset an existing allowance. The value records UTC date, daily calls, daily paise and lifetime paise. A missing key blocks spending.
+2. Set `SPEND_STORE_URL` (the HTTPS REST endpoint), `SPEND_STORE_TOKEN` (write token), `MAX_DAILY_PROVIDER_CALLS`, `MAX_DAILY_SPEND_PAISE` and `MAX_LIFETIME_SPEND_PAISE` in the backend environment only. Leave `PROVIDER_CALL_LEDGER` unset. Never put credentials in client builds, logs or public config.
+3. On an isolated test ledger, verify concurrent attempts at a one-call ceiling, deny a second reservation after restarting the process, and verify missing state and timeouts block submissions. No provider calls are needed for these tests. Readiness validates configuration only. Each submission requires a positive atomic reservation. If an unclaimed temporary database expires, paid routes stop.
+4. Only after verification, enable the approved limits and live provider key on the backend. Monitor provider charges independently. To disable, restore fixture mode, zero both daily caps and remove the provider key.
+
+Confirm proxy addresses before setting `TRUSTED_PROXY_IPS`. With no trusted proxies, clients behind a shared proxy can share a quota. CORS is a browser policy and provides no spending guarantee. Use only reviewed, redacted documents for the [benchmark](backend/BENCHMARK.md).
 
 If checks fail, stop promotion. Restore the last verified fixture deployment, remove the provider key, set the provider limit to zero and recheck both probes. Verify the active version directly if a failed rollout leaves an older service running.
 

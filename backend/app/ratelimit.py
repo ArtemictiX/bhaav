@@ -14,6 +14,7 @@ from typing import Literal
 
 from fastapi import HTTPException, Request
 
+from app import spend_store
 from app.config import BACKEND_DIR, get_settings
 from app.pricing import (
     BatchCharge,
@@ -480,6 +481,7 @@ def provider_timeout(
                 detail=f"Daily provider spend limit ({format_paise_inr(max_spend)}) reached.",
             )
         ledger = getattr(settings, "provider_call_ledger", None)
+        remote = getattr(settings, "bhaav_mode", None) == "live" and spend_store.configured(settings)
         if ledger is not None:
             _reserve_on_disk(
                 ledger,
@@ -489,6 +491,11 @@ def provider_timeout(
             )
         _provider_count += 1
         _spent_paise += charge_paise
+
+    # Keep the process-wide lock out of network I/O. A failed or ambiguous
+    # reservation consumes local capacity but never authorizes provider work.
+    if remote:
+        spend_store.reserve(settings, charge_paise)
 
     remaining = deadline - monotonic()
     if remaining < 0.5:
@@ -546,6 +553,8 @@ def check_and_increment_upload(
 
 def validate_public_budget() -> None:
     settings = get_settings()
+    if getattr(settings, "bhaav_mode", None) == "live" and spend_store.configured(settings):
+        return
     if getattr(settings, "bhaav_mode", None) == "live" and getattr(settings, "require_https_origins", False):
         if settings.max_daily_spend_paise is None or settings.max_daily_spend_paise <= 0:
             raise HTTPException(503, "Public live mode requires a positive MAX_DAILY_SPEND_PAISE cap.")
