@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { practiceCall, transcribeAudioApi, type CallScript } from '../api'
 import type { LangCode, Quote } from '../types'
 
@@ -6,7 +6,7 @@ type Props = {
   live: boolean
   onNote?: (text: string) => void
 } & ({ quote: Quote; visitDemo?: boolean; onReceipt?: never } |
-  { quote?: never; visitDemo: true; live: false; onReceipt: () => void })
+  { quote?: never; visitDemo: true; live: false; onReceipt: () => void; introLanguage?: 'hi-IN' | 'en-IN' })
 
 function visitScript(hi: boolean): CallScript {
   return {
@@ -30,12 +30,13 @@ function visitScript(hi: boolean): CallScript {
 
 export function VoiceAgentPanel(props: Props) {
   const [open, setOpen] = useState(false)
-  const [lang, setLang] = useState<LangCode>('en-IN')
+  const [lang, setLang] = useState<LangCode>(props.onReceipt && props.introLanguage || 'en-IN')
   const [interactive, setInteractive] = useState(false)
   const [version, restart] = useState(0)
   const ref = useRef<HTMLDialogElement>(null)
   const desk = props.quote?.vendor_type === 'hospital' ? 'billing desk' : 'vendor'
-  const titleId = props.onReceipt ? 'tour-call-heading' : props.visitDemo ? 'visit-call-heading' : 'call-heading'
+  const titleId = useId()
+  const intro = props.onReceipt && props.introLanguage
   useEffect(() => {
     if (!open) return
     const close = () => ref.current?.close()
@@ -43,11 +44,12 @@ export function VoiceAgentPanel(props: Props) {
     return () => window.removeEventListener('hashchange', close)
   }, [open])
   return <>
-    <button className="btn" onClick={() => {
+    <button className={intro ? 'btn btn-primary' : 'btn'} aria-haspopup="dialog" onClick={() => {
+      if (intro) setLang(intro)
       setInteractive(false)
       setOpen(true)
       ref.current?.showModal()
-    }}>{props.visitDemo ? 'Play Sahaayak’s ₹300 example' : 'Play demo call'}</button>
+    }}>{props.visitDemo && !intro ? 'Play Sahaayak’s ₹300 example' : 'Play demo call'}</button>
     <dialog ref={ref} className="call-sheet" aria-labelledby={titleId} onClose={() => setOpen(false)}>
       <header><h2 id={titleId}>{props.visitDemo ? 'Sahaayak demo' : 'Call practice'}</h2>
         <button className="btn" onClick={() => ref.current?.close()}>Close</button>
@@ -97,7 +99,7 @@ function CallSession({ quote, lang, interactive, live, desk, onNote, visitDemo, 
   const hi = lang === 'hi-IN'
   const count = interactive ? (script?.turns.length ?? 0) : visible
   const completed = !!script?.recap && (interactive || finished)
-  const recapId = onReceipt ? 'tour-recap' : visitDemo ? 'visit-recap' : 'call-recap'
+  const recapId = useId()
 
   useEffect(() => {
     if (!script) return

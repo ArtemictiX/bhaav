@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Page } from '../navigation'
-import { BillReveal } from './BillReveal'
-import { CopyNote } from './ServicePlan'
+import { BillReveal, VisitReceipt, VisitQuestion } from './BillReveal'
 import { VoiceAgentPanel } from './VoiceAgentPanel'
-import { ShiftBars } from './VisualEvidence'
 import './NotebookTour.css'
 
 const seenKey = 'bhaav-tour-opened'
@@ -14,7 +12,6 @@ const steps = [
   ['Practise with Sahaayak', 'Play the negotiation in English or Hindi without calling anyone.'],
   ['Check the receipt', 'The example shows the same work after the vendor waives the fee.'],
 ]
-const question = 'I noticed a ₹300 visit fee on the final bill. Could you tell me when it was agreed or send a corrected bill?'
 
 function Envelope() {
   return <svg viewBox="0 0 94 84" width="94" height="84" aria-hidden="true" fill="none"
@@ -137,12 +134,10 @@ export function NotebookTour({ page, resume, onExample }: {
       </div>
       {active && <section className="tour-spot" key={step} aria-label={steps[step][0]}>
         {step < 2 && <BillReveal ready={false} focus={step === 0 ? 'totals' : 'lines'}/>}
-        {step === 2 && <CopyNote text={question}/>}
+        {step === 2 && <VisitQuestion/>}
         {step === 3 && <VoiceAgentPanel live={false} visitDemo onReceipt={() => move(4)}/>}
         {step === 4 && <>
-          <div className="shift-labels"><span>Final bill</span><span>Paid</span></div>
-          <ShiftBars labels={['Final bill','Paid']} rows={[{ name:'Same work', before:'2000', after:'1700' }]}/>
-          <strong><mark>₹300 lower</mark></strong>
+          <VisitReceipt/>
           {page !== 'compare' && <button className="text-action tour-try" onClick={() => {
             launch.current = true
             dialog.current?.close()

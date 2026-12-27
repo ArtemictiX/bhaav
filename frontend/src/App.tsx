@@ -733,9 +733,60 @@ export default function App() {
             current={!auditStale && !activeSampleId && quote?.line_items.length ? quote : undefined}/></div>}
         {page==='outcomes' && <OutcomeTracker vendorType={sector} practiceNote={practiceNote}/>}
         <div hidden={!inQuote}>
-          {(page==='home' || needsQuote) && <section className="landing">
+          {(page==='home' || needsQuote) && <section className={page === 'home' ? 'landing front-page' : 'landing'}>
+            <div className="welcome" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)void handleFileSelected(f)}}>
+              <div className="bill-intro">
+                <h1>{page==='practice'?'Choose a quote to practice with.':<>Spot new fees before you <span className="ink-line">pay.</span></>}</h1>
+                {page === 'home' && <p>Compare bills line by line. Practise asking about a charge.</p>}
+              </div>
+              {page==='home' ? <BillReveal ready={!!health && !loadingStage}
+                onCompare={shownPair ? undefined : () => { setStartWithVisit(true); go('compare') }}/>
+                : <p>Check an INR bill, ask about unclear fees and compare the final charge with your estimate.</p>}
+              <div className="bill-entry">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept={isLiveMode ? "image/png,image/jpeg,application/pdf" : "image/png,image/jpeg"}
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0]
+                    if (f) void handleFileSelected(f)
+                    e.target.value = ''
+                  }}
+                />
+                <input
+                  ref={cameraInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0]
+                    if (f) void handleFileSelected(f)
+                    e.target.value = ''
+                  }}
+                />
+
+                <div className="tools">
+                  <button disabled={!health || !!loadingStage} className="btn btn-primary" onClick={()=>fileInputRef.current?.click()}><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 4v16M4 12h16"/></svg>Add a quote</button>
+                  <button disabled={!health || !!loadingStage} className="btn" onClick={()=>cameraInputRef.current?.click()}><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2"><path d="M2 7h5l2-3h6l2 3h5v13H2Z"/><circle cx="12" cy="13" r="4"/></svg>Camera</button>
+                </div>
+                <button disabled={!health || !!loadingStage} className="text-action" onClick={()=>handleStartManualEntry()}>Enter items manually</button>
+                {quote && <a className="text-action" href="#review">Resume quote</a>}
+                {!health ? !connectionError && <small role="status">Connecting to BHAAV. This can take a minute.</small>
+                  : <small>{isLiveMode?'Remove names, QR codes, medical details and shipment IDs before uploading to Sarvam. INR only, up to 8 MB.':'Demo mode. Enter amounts by hand beside a redacted photo. Scanning is off.'}</small>}
+                {connectionError && <div className="banner red" role="alert">
+                  {connectionError}
+                  <button className="btn" type="button" onClick={() => {
+                    setConnectionError(null)
+                    setHealth(null)
+                    setConnectionAttempt(n => n + 1)
+                  }}>Retry connection</button>
+                </div>}
+              </div>
+            </div>
             <div className="paper-slip">
-              <h2>Try a sample</h2>
+              <h2>{page === 'home' ? 'Synthetic samples' : 'Try a sample'}</h2>
               {samples.filter(s => !extraSamples.includes(s)).map(s=><button key={s.id} type="button" disabled={!health || !!loadingStage}
                 onClick={()=>openSample(s)}>
                 <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -757,52 +808,6 @@ export default function App() {
               </details>}
               {!samples.length && <p role="status">{connectionError?'Samples unavailable':'Loading samples…'}</p>}
               <small>All samples are synthetic</small>
-            </div>
-            <div className="welcome" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)void handleFileSelected(f)}}>
-              <h1>{page==='practice'?'Choose a quote to practice with.':<>Spot new fees before you <span className="ink-line">pay.</span></>}</h1>
-              {page==='home' ? <BillReveal ready={!!health && !loadingStage}
-                onCompare={shownPair ? undefined : () => { setStartWithVisit(true); go('compare') }}/>
-                : <p>Check an INR bill, ask about unclear fees and compare the final charge with your estimate.</p>}
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept={isLiveMode ? "image/png,image/jpeg,application/pdf" : "image/png,image/jpeg"}
-                style={{ display: 'none' }}
-                onChange={(e) => {
-                  const f = e.target.files?.[0]
-                  if (f) void handleFileSelected(f)
-                  e.target.value = ''
-                }}
-              />
-              <input
-                ref={cameraInputRef}
-                type="file"
-                accept="image/*"
-                capture="environment"
-                style={{ display: 'none' }}
-                onChange={(e) => {
-                  const f = e.target.files?.[0]
-                  if (f) void handleFileSelected(f)
-                  e.target.value = ''
-                }}
-              />
-
-              <div className="tools">
-                <button disabled={!health || !!loadingStage} className="btn btn-primary" onClick={()=>fileInputRef.current?.click()}><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 4v16M4 12h16"/></svg>Add a quote</button>
-                <button disabled={!health || !!loadingStage} className="btn" onClick={()=>cameraInputRef.current?.click()}><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2"><path d="M2 7h5l2-3h6l2 3h5v13H2Z"/><circle cx="12" cy="13" r="4"/></svg>Camera</button>
-              </div>
-              <button disabled={!health || !!loadingStage} className="text-action" onClick={()=>handleStartManualEntry()}>Enter items manually</button>
-              {quote && <a className="text-action" href="#review">Resume quote</a>}
-              {!health ? !connectionError && <small role="status">Connecting to BHAAV. This can take a minute.</small>
-                : <small>{isLiveMode?'Remove names, QR codes, medical details and shipment IDs before uploading to Sarvam. INR only, up to 8 MB.':'Demo mode. Enter amounts beside a redacted photo or try a sample. No automatic scanning.'}</small>}
-              {connectionError && <div className="banner red" role="alert">
-                {connectionError}
-                <button className="btn" type="button" onClick={() => {
-                  setConnectionError(null)
-                  setHealth(null)
-                  setConnectionAttempt(n => n + 1)
-                }}>Retry connection</button>
-              </div>}
             </div>
           </section>}
           {page!=='home' && !needsQuote && <nav className="quote-path" aria-label="Quote tasks">

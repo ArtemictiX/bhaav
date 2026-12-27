@@ -342,7 +342,6 @@ button.bbox-rect:focus-visible{outline:2px solid var(--accent);outline-offset:2p
  .bill-track i:last-of-type{background:var(--sky)}
  .bill-track b:nth-child(3){transform-origin:right;animation:fee-swap .5s var(--ease-out) .25s both}
  @keyframes fee-swap{from{transform:scaleX(0)}to{transform:scaleX(1)}}
- #fee-explainer:not([hidden]){animation:fee-print .24s var(--ease-out) both}
  @keyframes fee-print{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
 }
 
