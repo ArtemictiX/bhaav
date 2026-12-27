@@ -153,20 +153,32 @@ function BudgetCheck({ quote, sector }: {quote: Quote, sector: string}) {
   </details>
 }
 
-export function ServicePlan({ quote, synthetic, save, previous, budgetEnabled, sector }: {
+interface PlanProps {
   budgetEnabled: boolean
   sector: string
   quote: Quote
   synthetic: boolean
   save: (snapshot: SavedEstimate | undefined) => void
   previous?: SavedEstimate
-}) {
+}
+
+export function ServicePlan(props: PlanProps) {
+  // Keep the disclosure open, but never reuse a cancelled request or draft
+  // when the user edits an estimate and then restores its old values.
+  return <details className="notes service-plan">
+    <summary>Before work starts</summary>
+    <PlanForm key={JSON.stringify(props.quote)} {...props}/>
+  </details>
+}
+
+function PlanForm({ quote, synthetic, save, previous, budgetEnabled, sector }: PlanProps) {
   const [extra, setExtra] = useState('0')
   const [readyBy, setReady] = useState('')
   const [preview, setPreview] = useState<SavedEstimate>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const request = useRef<AbortController | null>(null)
+  const pendingSource = quote.ocr_review === 'pending'
   const incomplete = quote.line_items.some(row => !row.readable || row.amount === null || !row.description.trim())
     || quote.tax_lines.some(tax => tax.amount === null)
   useEffect(() => () => request.current?.abort(), [])
@@ -196,13 +208,14 @@ export function ServicePlan({ quote, synthetic, save, previous, budgetEnabled, s
     } finally { if (!controller.signal.aborted) setBusy(false) }
   }
 
-  return <details className="notes service-plan">
-    <summary>Before work starts</summary>
-    {incomplete ? <>
+  return <>
+    {pendingSource ? <>
+      <p>Confirm all pages, amounts and credits against the original in <a href="#items">Items</a> before planning a budget or setting a spending limit.</p>
+    </> : incomplete ? <>
       <p>Some items are incomplete. Ask for a written estimate first, then <a href="#items">fill in the missing details</a>.</p>
       <CopyNote text="Before I decide, could you list the work, what is optional, and the total including any visit fees and taxes? When will it be ready? Please give billing and me the same estimate and check with me before adding anything."/>
     </> : <>
-    {budgetEnabled && <BudgetCheck key={JSON.stringify(quote)} quote={quote} sector={sector}/>}
+    {budgetEnabled && <BudgetCheck quote={quote} sector={sector}/>}
     <p>Ask the service team and billing desk to agree on the work, price and timing. New work always needs a separate check.</p>
     <form onSubmit={e => { e.preventDefault(); void prepare() }}>
       <label>Extra cost before a call (₹)
@@ -228,5 +241,5 @@ export function ServicePlan({ quote, synthetic, save, previous, budgetEnabled, s
       <small>Forgetting or replacing this estimate resets any comparison using it.</small>
       <button className="text-action" onClick={() => save(undefined)}>Forget estimate</button>
     </p>}
-  </details>
+  </>
 }
