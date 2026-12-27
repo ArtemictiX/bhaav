@@ -43,6 +43,7 @@ from app.sarvam.rehearse import (
     transcribe_rehearsal_audio,
 )
 from app.sarvam.translate import SUPPORTED_LANGUAGES, translate_text
+from app.sarvam.ask import router as ask_router
 from app.schemas import (
     AnalyzeResponse,
     AuditResult,
@@ -90,6 +91,7 @@ ALLOWED_AUDIO_PREFIXES = (
 
 app = FastAPI(title="BHAAV API", version="0.2.0")
 app.include_router(samvaad_router)
+app.include_router(ask_router)
 app.include_router(mcp_router)
 
 
@@ -309,6 +311,7 @@ def health() -> dict[str, object]:
         "bundled_samples": settings.require_https_origins or settings.bhaav_mode == "fixture",
         "call_practice": True,
         "sahaayak": True,
+        "ask_available": True,
         "universal_bills": True,
         "budget_preview": True,
         "dictate_available": True,
