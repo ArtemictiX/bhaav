@@ -233,6 +233,7 @@ export function EditableLineItemTable({
               return (
                 <tr
                   key={item.id}
+                  data-row-id={item.id}
                   className={rowClass}
                   onClick={() => onSelectRow?.(item.id)}
                   onFocus={() => onSelectRow?.(item.id)}

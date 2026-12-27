@@ -2,6 +2,7 @@ import { BILL_TYPES, SUPPORTED_LANGUAGES, type SpeechLangCode } from './types'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { resolveSampleImageUrl, analyzeFile, analyzeSample, fetchHealth, fetchSamples, reauditQuote, speakVerdictApi } from './api'
 import { Header } from './Notebook'
+import { useSharedBill } from './sharedBill'
 import { go, money, usePage } from './navigation'
 import './notebook.css'
 import { CompareView } from './components/CompareView'
@@ -101,6 +102,7 @@ function RowExcerpt({ src, item, rowNum }: { src: string; item: LineItem; rowNum
 }
 
 export default function App() {
+  const [shared, dismissShare] = useSharedBill()
   const {page,shownPair} = usePage()
   const [verdictLang,setVerdictLang]=useState<SpeechLangCode>("hi-IN")
   const [health, setHealth] = useState<HealthResponse | null>(null)
@@ -307,7 +309,7 @@ export default function App() {
       return
     }
 
-    setLoadingStage('Reading the document and checking the charges…')
+    setLoadingStage('Checking legibility (Clef), reading charges (Vision), and running arithmetic checks…')
     try {
       const res = await analyzeFile(file, langRef.current, force, controller.signal)
       if (seq !== analyzeSeqRef.current) return
@@ -468,11 +470,27 @@ export default function App() {
     }
   }
 
+  function scrollRowIntoView(rowId: string) {
+    window.requestAnimationFrame(() => {
+      const tr = document.querySelector(`tr[data-row-id="${CSS.escape(rowId)}"]`)
+      if (tr) tr.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    })
+  }
+
+  function selectRowFromBill(rowId: string) {
+    setHighlightedRowIds([rowId])
+    scrollRowIntoView(rowId)
+  }
+
   function handleHighlightRows(rowIds: string[]) {
     go('items')
     setHighlightedRowIds(rowIds)
     window.requestAnimationFrame(() => {
-      sourceCardRef.current?.scrollIntoView({ block: 'nearest' })
+      if (!rowIds.length || boxedItems.some(({ item }) => item.id === rowIds[0])) {
+        sourceCardRef.current?.scrollIntoView({ block: 'start' })
+      } else if (rowIds.length > 0) {
+        scrollRowIntoView(rowIds[0])
+      }
     })
   }
 
@@ -568,9 +586,15 @@ export default function App() {
     [quote],
   )
   const selectedProofRow = useMemo(() => {
-    if (!highlightedRowIds.length) return boxedItems[0] ?? null
+    if (!boxedItems.length) return null
     return boxedItems.find(({ item }) => highlightedRowIds.includes(item.id)) ?? null
   }, [boxedItems, highlightedRowIds])
+
+  const selectedUnboxedRow = useMemo(() => {
+    if (!quote || !highlightedRowIds.length || selectedProofRow) return null
+    const idx = quote.line_items.findIndex((i) => highlightedRowIds.includes(i.id))
+    return idx >= 0 ? { item: quote.line_items[idx], rowNum: idx + 1 } : null
+  }, [quote, highlightedRowIds, selectedProofRow])
   const breakdownCounts = useMemo(() => {
     if (!quote || !audit) return { math: 0, clarify: 0, unreadable: 0, manual: 0, clear: 0, total: 0 }
     const flagMap = new Map(audit.row_flags.map((f) => [f.row_id, f]))
@@ -602,7 +626,7 @@ export default function App() {
       return nx >= x1 && nx <= x2 && ny >= y1 && ny <= y2
     })
     if (match) {
-      setHighlightedRowIds([match.item.id])
+      selectRowFromBill(match.item.id)
     }
   }
 
@@ -638,6 +662,8 @@ export default function App() {
     : amberMathCount ? 'Check these charges' : 'Figures match'
   const focusFinding = audit?.math_findings.find(f => f.severity==='red') ?? audit?.math_findings[0]
   const evidence = !auditStale && !mathDiscrepancyConflict && redMathCount===1 && focusFinding?.code==='SUBTOTAL_MISMATCH' ? focusFinding : null
+  const sourceRow = !auditStale && redMathCount === 1 && focusFinding?.row_ids.length === 1
+    ? boxedItems.find(({ item }) => item.id === focusFinding.row_ids[0]) : undefined
   const eligible = quote?.line_items.filter(i=>i.readable && !isAmbiguousNegativeItem(i) && audit?.row_flags.some(f=>f.row_id===i.id && !['clear','unreadable','abstain','check_negative'].includes(f.label))) ?? []
   const sector = (!auditStale && audit?.resolved_sector) || quote?.vendor_type || 'other'
   const billName = sector !== 'other' ? BILL_TYPES[sector]?.toLowerCase() : 'quote'
@@ -653,6 +679,22 @@ export default function App() {
     if (page !== 'practice') go('review')
     void handleSelectSample(sample)
   }
+  if (shared) return <div className="app-shell"><main id="paper">
+    <section className="welcome">
+      <h1>{shared === 'invalid' ? 'Could not open this photo' : 'Shared bill'}</h1>
+      {shared === 'waiting' ? <p role="status">Checking the photo…</p>
+        : shared === 'invalid' ? <p role="alert">Share one redacted JPEG or PNG up to 8 MB, or select it from Add a quote.</p>
+        : <p>Enter amounts beside your photo. No automatic reading. Only continue if you removed personal details. Entered amounts and descriptions are sent for checking.</p>}
+      <div className="tools">
+        {shared instanceof Blob && <button className="btn btn-primary" onClick={() => {
+          setPreviewSafely(URL.createObjectURL(shared), true)
+          handleStartManualEntry(true)
+          dismissShare()
+        }}>Enter items manually</button>}
+        {shared !== 'waiting' && <button className="btn" onClick={dismissShare}>{shared === 'invalid' ? 'Back to BHAAV' : 'Discard photo'}</button>}
+      </div>
+    </section>
+  </main></div>
   return (
     <div className="app-shell">
       <Header page={page} resume={!!quote}/>
@@ -722,7 +764,7 @@ export default function App() {
               <button disabled={!health || !!loadingStage} className="text-action" onClick={()=>handleStartManualEntry()}>Enter items manually</button>
               {quote && <a className="text-action" href="#review">Resume quote</a>}
               {!health ? !connectionError && <small role="status">Connecting to BHAAV. This can take a minute.</small>
-                : <small>{isLiveMode?'Remove names, QR codes, medical details and shipment IDs before uploading to Sarvam. INR only, up to 8 MB.':'Demo mode. Enter INR figures beside a redacted photo.'}</small>}
+                : <small>{isLiveMode?'Remove names, QR codes, medical details and shipment IDs before uploading to Sarvam. INR only, up to 8 MB.':'Demo mode (no live OCR): try a synthetic sample, or attach a redacted photo for manual entry beside it.'}</small>}
               {connectionError && <div className="banner red" role="alert">
                 {connectionError}
                 <button className="btn" type="button" onClick={() => {
@@ -855,14 +897,18 @@ export default function App() {
                   {unreadableCount>0 && <p className="banner amber">{hasNegativeReview ? `Lines need review (${unreadableCount}). Confirm negative figures or unreadable rows against the original before relying on totals.` : `Unreadable lines (${unreadableCount}). Check the original before relying on totals.`}</p>}
                   <div className="tools">
                     <button className="btn btn-primary" disabled={auditStale} onClick={()=>go(unreadableCount||mathDiscrepancyConflict?'items':'reply')}>{unreadableCount || mathDiscrepancyConflict?'Review items':'Prepare reply'}</button>
-                    {callAvailable && normalizedQuoteState && (
-                      <VoiceAgentPanel key={`call-${docSessionId}`} quote={normalizedQuoteState.normalized} live={isLiveMode}
-                        onNote={setPracticeNote} />
+                    {imagePreviewUrl && (
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          setZoomed(false)
+                          handleHighlightRows(sourceRow ? [sourceRow.item.id] : [])
+                        }}
+                      >
+                        {sourceRow ? `Show row ${sourceRow.rowNum}` : 'Show full bill'}
+                      </button>
                     )}
-                    {health?.sahaayak && !auditStale &&
-                      (health.universal_bills || ['garage','landlord','contractor','hospital','import','export'].includes(sector)) &&
-                      <Sahaayak key={`sahaayak-${docSessionId}`} sector={sector === 'other' ? 'general' : sector}
-                        enabled={isLiveMode && health.samvaad_available === true} />}
                   </div>
                   <div className="tools">
                     <select className="lang-select" aria-label="Verdict language" value={effectiveVerdictLang} onChange={e=>{invalidateVerdict();setVerdictLang(e.target.value as SpeechLangCode)}}>
@@ -873,10 +919,6 @@ export default function App() {
                     </select>
                     <button className="btn" disabled={auditStale||verdictSpeaking} onClick={()=>void handleSpeakVerdict(effectiveVerdictLang)}>{verdictSpeaking?'Preparing…':(isLiveMode || hasRecordedSampleAudio)?'Listen':'Read verdict'}</button>
                   </div>
-                  {page==='review' && !auditStale && normalizedQuoteState && health?.content_studio_available &&
-                    <FamilyVoicePanel key={JSON.stringify([docSessionId, normalizedQuoteState.normalized, effectiveVerdictLang, health.content_studio_live])}
-                      quote={normalizedQuoteState.normalized} lang={effectiveVerdictLang}
-                      live={isLiveMode && health.content_studio_live === true} />}
                   {verdictSpeech && (
                     <div className="verdict-audio-box">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -899,6 +941,27 @@ export default function App() {
                         />
                       )}
                     </div>
+                  )}
+                  {((callAvailable && normalizedQuoteState)
+                    || (health?.sahaayak && !auditStale && (health.universal_bills || ['garage','landlord','contractor','hospital','import','export'].includes(sector)))
+                    || (!auditStale && normalizedQuoteState && health?.content_studio_available)) && (
+                    <details className="notebook-extra">
+                      <summary>More tools: practice call, Sahaayak &amp; voice summary</summary>
+                      <div className="tools">
+                        {callAvailable && normalizedQuoteState && (
+                          <VoiceAgentPanel key={`call-${docSessionId}`} quote={normalizedQuoteState.normalized} live={isLiveMode}
+                            onNote={setPracticeNote} />
+                        )}
+                        {health?.sahaayak && !auditStale &&
+                          (health.universal_bills || ['garage','landlord','contractor','hospital','import','export'].includes(sector)) &&
+                          <Sahaayak key={`sahaayak-${docSessionId}`} sector={sector === 'other' ? 'general' : sector}
+                            enabled={isLiveMode && health.samvaad_available === true} />}
+                      </div>
+                      {!auditStale && normalizedQuoteState && health?.content_studio_available &&
+                        <FamilyVoicePanel key={JSON.stringify([docSessionId, normalizedQuoteState.normalized, effectiveVerdictLang, health.content_studio_live])}
+                          quote={normalizedQuoteState.normalized} lang={effectiveVerdictLang}
+                          live={isLiveMode && health.content_studio_live === true} />}
+                    </details>
                   )}
 
                 </section>
@@ -924,7 +987,9 @@ export default function App() {
                     <div>
                       <h2 className="card-title">Source Document</h2>
                       <span className="card-sub">
-                        Select a line to locate it on the document.
+                        {evidence && !highlightedRowIds.length
+                          ? `Items add up to ${money(evidence.expected)}. Check the printed subtotal of ${money(evidence.actual)} below.`
+                          : 'Select a line to locate it on the document.'}
                       </span>
                     </div>
                     {imagePreviewUrl && (
@@ -949,11 +1014,16 @@ export default function App() {
                       <RowExcerpt key={imagePreviewUrl} src={imagePreviewUrl} {...selectedProofRow} />
                     </div>
                   )}
+                  {imagePreviewUrl && selectedUnboxedRow && (
+                    <p className="proof-unboxed-note" role="status">
+                      No exact line box on the photo for row {selectedUnboxedRow.rowNum} ({selectedUnboxedRow.item.description || 'unnamed'}). Inspect the full document below.
+                    </p>
+                  )}
                   <div className={`image-frame ${zoomed ? 'zoomed' : ''}`}>
                     {imagePreviewUrl ? (
                       <div className="image-overlay-stage" onClick={handleStageClick}>
                         <img src={imagePreviewUrl} alt="Uploaded estimate source" />
-                        {boxedItems.map(({ item }) => {
+                        {boxedItems.map(({ item, rowNum }) => {
                           const [x1, y1, x2, y2] = item.bbox_norm!
                           const flag = audit.row_flags.find((f) => f.row_id === item.id)
                           const isSelected = highlightedRowIds.includes(item.id)
@@ -965,15 +1035,21 @@ export default function App() {
                                 ? 'amber'
                                 : 'neutral'
                           return (
-                            <span
+                            <button
                               key={item.id}
-                              aria-hidden="true"
+                              type="button"
+                              aria-pressed={isSelected}
+                              aria-label={`Select row ${rowNum}: ${item.description.trim() || 'unreadable line'} on bill`}
                               className={`bbox-rect bbox-${tone} ${isSelected ? 'active' : ''}`}
                               style={{
                                 left: `${x1 * 100}%`,
                                 top: `${y1 * 100}%`,
                                 width: `${Math.max(2, (x2 - x1) * 100)}%`,
                                 height: `${Math.max(1, (y2 - y1) * 100)}%`,
+                              }}
+                              onClick={(ev) => {
+                                ev.stopPropagation()
+                                selectRowFromBill(item.id)
                               }}
                             />
                           )
@@ -997,7 +1073,7 @@ export default function App() {
                             aria-pressed={isSelected}
                             aria-label={`Highlight row ${rowNum}: ${labelText} on bill`}
                             className={`bbox-chip ${isSelected ? 'active' : ''}`}
-                            onClick={() => setHighlightedRowIds([item.id])}
+                            onClick={() => selectRowFromBill(item.id)}
                           >
                             <span className="bbox-chip-num">{rowNum}</span>
                             <span>{labelText}</span>
@@ -1100,6 +1176,13 @@ export default function App() {
 
 
             {page==='review' && <details className="notes"><summary>How the checks ran</summary><TelemetryStrip events={telemetry}/></details>}
+            {(['review','items','reply'] as const).includes(page as 'review' | 'items' | 'reply') && (
+              <nav className="mobile-dock" aria-label="Quick bill actions">
+                <button type="button" className={page==='review'?'btn btn-primary':'btn'} onClick={()=>go('review')}>Verdict</button>
+                <button type="button" className={page==='items'?'btn btn-primary':'btn'} onClick={()=>go('items')}>Bill &amp; items</button>
+                <button type="button" className={page==='reply'?'btn btn-primary':'btn'} disabled={auditStale} onClick={()=>go('reply')}>Reply</button>
+              </nav>
+            )}
           </>}
         </div>
       </main>
