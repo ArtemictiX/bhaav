@@ -1,65 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { familyVoice, previewScript } from '../api'
+import { getAudioContextCtor, voiceWav } from './voiceWav'
 import type { LangCode, Quote, SpeechLangCode, VoicePreview } from '../types'
 
 async function digest(input: string | ArrayBuffer) {
   const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input
   const hash = await crypto.subtle.digest('SHA-256', bytes)
   return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('')
-}
-
-// Decode the browser's native container locally. Downsample to 16 kHz mono 16-bit PCM so mobile
-// 44.1/48 kHz recordings stay compact (< 700 KiB) and preserve exact playback duration.
-function getAudioContextCtor(): typeof OfflineAudioContext {
-  const w = window as Window & { webkitOfflineAudioContext?: typeof OfflineAudioContext }
-  const Ctor = window.OfflineAudioContext ?? w.webkitOfflineAudioContext
-  if (!Ctor) throw Error('Audio decoding unavailable')
-  return Ctor
-}
-
-async function wav(blob: Blob) {
-  const Ctor = getAudioContextCtor()
-  const decoder = new Ctor(1, 1, 16000)
-  const audio = await decoder.decodeAudioData(await blob.arrayBuffer())
-  if (audio.duration < 3 || audio.duration > 20) throw Error()
-  const src = audio.getChannelData(0)
-  const srcRate = audio.sampleRate || 16000
-  const targetRate = srcRate > 16000 ? 16000 : srcRate
-  let mono: Float32Array
-  if (srcRate > 16000) {
-    const outLen = Math.max(1, Math.round(src.length * (targetRate / srcRate)))
-    mono = new Float32Array(outLen)
-    const ratio = (src.length - 1) / Math.max(1, outLen - 1)
-    for (let i = 0; i < outLen; i++) {
-      const pos = i * ratio
-      const lo = Math.floor(pos)
-      const hi = Math.min(src.length - 1, lo + 1)
-      mono[i] = src[lo] + (src[hi] - src[lo]) * (pos - lo)
-    }
-  } else {
-    mono = src
-  }
-  const data = new ArrayBuffer(44 + mono.length * 2)
-  const view = new DataView(data)
-  function tag(offset: number, text: string) {
-    for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i))
-  }
-  tag(0, 'RIFF')
-  view.setUint32(4, data.byteLength - 8, true)
-  tag(8, 'WAVEfmt ')
-  view.setUint32(16, 16, true)
-  view.setUint16(20, 1, true)
-  view.setUint16(22, 1, true)
-  view.setUint32(24, targetRate, true)
-  view.setUint32(28, targetRate * 2, true)
-  view.setUint16(32, 2, true)
-  view.setUint16(34, 16, true)
-  tag(36, 'data')
-  view.setUint32(40, data.byteLength - 44, true)
-  for (let i = 0; i < mono.length; i++) {
-    view.setInt16(44 + i * 2, Math.round(Math.min(1, Math.max(-1, mono[i])) * 32767), true)
-  }
-  return data
 }
 
 type Props = { quote: Quote; lang: SpeechLangCode; live: boolean }
@@ -157,7 +104,7 @@ function Recorder({ quote, lang, script, reset }: {
         if (signal.aborted) return
         setPhase('encoding')
         try {
-          const bytes = await wav(new Blob(chunks))
+          const bytes = await voiceWav(new Blob(chunks), 3, 20)
           const url = temporaryURL(new Blob([bytes], { type: 'audio/wav' }), signal)
           setClip({ bytes, url })
           setPhase('ready')

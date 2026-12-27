@@ -1,4 +1,5 @@
 import { speakGuidance, transcribeAudioApi } from '../api'
+import { voiceWav } from './voiceWav'
 
 export async function recordQuestion(signal:AbortSignal, ready:(stop:()=>void)=>void, sending:()=>void) {
   const stream = await navigator.mediaDevices.getUserMedia({audio:true})
@@ -26,7 +27,9 @@ export async function recordQuestion(signal:AbortSignal, ready:(stop:()=>void)=>
   signal.throwIfAborted()
   if(!blob.size)throw new Error('No recording')
   sending()
-  const result=await transcribeAudioApi(blob,signal)
+  const bytes=await voiceWav(blob,0.15,28)
+  signal.throwIfAborted()
+  const result=await transcribeAudioApi(new Blob([bytes],{type:'audio/wav'}),signal)
   if(result.source!=='live'||!result.transcript?.trim())throw new Error('Empty transcript')
   return result.transcript.trim()
 }

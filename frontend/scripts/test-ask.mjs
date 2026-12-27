@@ -87,19 +87,33 @@ try{
     assert.equal(data.gap,null)
     return r.fulfill({json:{audio_base64:null}})
   })
-  await p.route('**/api/rehearse/transcribe',r=>r.fulfill({json:{source:'live',transcript:'Explain the levy'}}))
+  await p.route('**/api/rehearse/transcribe',r=>{
+    const bytes=r.request().postDataBuffer()
+    const start=bytes.indexOf('RIFF')
+    assert.ok(start>0 && bytes.includes('question.wav') && bytes.includes('audio/wav'))
+    assert.equal(bytes.readUInt32LE(start+24),16000)
+    assert.equal(bytes.readUInt16LE(start+22),1)
+    assert.equal(bytes.readUInt16LE(start+34),16)
+    return r.fulfill({json:{source:'live',transcript:'Explain the levy'}})
+  })
   await p.addInitScript(()=>{
     window.released=0
     const stream={getTracks:()=>[{stop:()=>window.released++}]}
     Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:async()=>{
       if(window.deny)throw Error('denied')
       if(window.delay)await new Promise(r=>{window.grant=r})
-      return stream
+      const ctx=new AudioContext()
+      await ctx.resume()
+      const dest=ctx.createMediaStreamDestination()
+      const tone=ctx.createOscillator()
+      tone.connect(dest)
+      tone.start()
+      const track=dest.stream.getTracks()[0]
+      const stop=track.stop.bind(track)
+      track.stop=()=>{stop();tone.stop();void ctx.close();window.released++}
+      window.testContext=ctx
+      return dest.stream
     }}})
-    window.MediaRecorder=class extends EventTarget {
-      start(){this.state='recording'}
-      stop(){this.state='inactive';this.ondataavailable({data:new Blob(['synthetic'])});this.onstop();this.dispatchEvent(new Event('stop'))}
-    }
   })
   await p.goto(site+'?sample=garage#review')
   await p.locator('.proof').waitFor()
@@ -114,6 +128,7 @@ try{
   const click=name=>sheet.getByRole('button',{name,exact:true}).click()
   await sheet.getByRole('checkbox').check()
   await click('Record')
+  await p.waitForFunction(()=>window.testContext?.currentTime>0.5)
   await click('Stop')
   await p.waitForFunction(()=>document.querySelector('.ask-sheet form input').value==='Explain the levy')
   assert.equal(intents,0)

@@ -416,7 +416,7 @@ export function practiceCall(quote: Quote, lang: LangCode, replies: string[] | n
 
 export async function transcribeAudioApi(blob: Blob, signal?: AbortSignal): Promise<TranscribeResponse> {
   const form = new FormData()
-  form.append('file', blob, 'rehearsal.webm')
+  form.append('file', blob, blob.type==='audio/wav'?'question.wav':'rehearsal.webm')
   return requestJson('/api/rehearse/transcribe', { method: 'POST', body: form, signal, cache:'no-store', redirect:'error' }, TIMEOUT_AUDIO_MS)
 }
 
