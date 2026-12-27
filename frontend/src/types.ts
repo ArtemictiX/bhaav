@@ -130,6 +130,7 @@ export interface QuoteTerms {
 }
 
 export interface Quote {
+  ocr_review?: 'pending' | 'amounts' | 'verified' | null
   document_type: string
   vendor_type: VendorType
   line_items: LineItem[]

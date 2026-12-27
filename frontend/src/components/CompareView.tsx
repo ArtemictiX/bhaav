@@ -96,6 +96,10 @@ export function CompareView({ isLiveMode, suggestEnabled, current, universal, sa
       return
     }
 
+    if ([nextEst, nextFinal].some(q => q.ocr_review === 'pending')) {
+      setError('Verify all pages and figures on each uploaded bill in the editor before comparing.')
+      return
+    }
     if ([vEst.normalized, vFin.normalized].some(hasAmbiguousNegativeQuote)) {
       setError('Confirm negative amounts in the editor as either a credit/discount or a positive charge before comparing.')
       return
@@ -167,7 +171,7 @@ export function CompareView({ isLiveMode, suggestEnabled, current, universal, sa
       const { quote } = await extractFileApi(file)
       if (!quote.line_items.length) throw new Error('No items found. Try a clearer document.')
       // First upload starts a new pair. Never compare an upload to a demo document.
-      const blank: Quote = { ...quote, discount:null, line_items: [], total_stated: null, subtotal_stated: null, tax_lines: [] }
+      const blank: Quote = { ...quote, ocr_review:null, discount:null, line_items: [], total_stated: null, subtotal_stated: null, tax_lines: [] }
       const nextEst = which === 'estimate' ? quote : !custom ? blank : estimate ?? blank
       const nextFinal = which === 'final' ? quote : !custom ? blank : finalBill ?? blank
       setCustom(true)

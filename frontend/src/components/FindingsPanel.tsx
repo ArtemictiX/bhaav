@@ -8,6 +8,10 @@ interface Props {
 }
 
 const MATH_TITLES: Record<string, string> = {
+  DOCUMENT_INCONCLUSIVE: 'Check all pages',
+  SOURCE_INCONCLUSIVE: 'Check the printed figures',
+  RATE_BASIS_INCONCLUSIVE: 'Check units and discounts',
+  ROUNDING_INCONCLUSIVE: 'Check line rounding',
   ROW_ARITHMETIC_MISMATCH: 'Row arithmetic mismatch',
   SUBTOTAL_MISMATCH: 'Subtotal mismatch',
   TAX_RATE_MISMATCH: 'Tax calculation mismatch',
@@ -106,7 +110,7 @@ export function FindingsPanel({ audit, lineItems = [], stale = false, onHighligh
 
       {incompleteFindings.length > 0 && (
         <>
-          <div className="section-label">Incomplete or unreadable rows (verify before trusting totals)</div>
+          <div className="section-label">Check these details against the original</div>
           <div className="finding-list">
             {incompleteFindings.map((f, idx) => (
               <div key={`${f.code}-${idx}`} className="finding-item amber">

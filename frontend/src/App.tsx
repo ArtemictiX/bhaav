@@ -656,7 +656,8 @@ export default function App() {
 
   const needsQuote = !quote && !loadingStage && !uploadedFile
   const inQuote = page !== 'compare' && page !== 'outcomes'
-  const title = auditStale ? 'Check the entries' : mathDiscrepancyConflict ? 'Conflicting checks'
+  const pendingSource = quote?.ocr_review === 'pending'
+  const title = auditStale ? 'Check the entries' : pendingSource ? 'Check the original bill' : mathDiscrepancyConflict ? 'Conflicting checks'
     : redMathCount ? (mathDiscrepancyDisplay ? money(mathDiscrepancyDisplay)+' difference' : redMathCount+' checks failed')
     : unreadableCount || audit?.math_status === 'inconclusive' ? 'Incomplete figures'
     : amberMathCount ? 'Check these charges' : 'Figures match'
@@ -851,7 +852,7 @@ export default function App() {
                   <h2>{context}</h2>
                   {!auditStale && audit.sector_reason && <small>{audit.sector_reason} <a href="#items">Change bill type</a></small>}
                   <dl>
-                    <div><dt>Stated total</dt><dd>{money(quote.total_stated)}</dd></div>
+                    <div><dt>{pendingSource ? 'Unverified total' : 'Stated total'}</dt><dd>{money(quote.total_stated)}</dd></div>
                     {!auditStale && (quote.total_stated == null || audit.credit_total != null) && audit.item_sum != null &&
                       <div><dt>Sum of items before tax and discount</dt><dd>{money(audit.item_sum)}</dd></div>}
                     {!auditStale && audit.credit_total != null &&
@@ -896,7 +897,7 @@ export default function App() {
                   </div> : <p>{auditStale || mathDiscrepancyConflict || redMathCount>1 ? verdictHeadline : focusFinding?.message || verdictHeadline}</p>}
                   {unreadableCount>0 && <p className="banner amber">{hasNegativeReview ? `Lines need review (${unreadableCount}). Confirm negative figures or unreadable rows against the original before relying on totals.` : `Unreadable lines (${unreadableCount}). Check the original before relying on totals.`}</p>}
                   <div className="tools">
-                    <button className="btn btn-primary" disabled={auditStale} onClick={()=>go(unreadableCount||mathDiscrepancyConflict?'items':'reply')}>{unreadableCount || mathDiscrepancyConflict?'Review items':'Prepare reply'}</button>
+                    <button className="btn btn-primary" disabled={auditStale} onClick={()=>go(pendingSource||unreadableCount||mathDiscrepancyConflict?'items':'reply')}>{pendingSource || unreadableCount || mathDiscrepancyConflict?'Review items':'Prepare reply'}</button>
                     {imagePreviewUrl && (
                       <button
                         type="button"

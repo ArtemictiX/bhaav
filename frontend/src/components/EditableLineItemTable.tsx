@@ -39,11 +39,14 @@ export function EditableLineItemTable({
   inputErrors,
   highlightedRowIds = [],
   onSelectRow,
-  onQuoteChange,
+  onQuoteChange: commit,
   onRehearseRow,
   onTelemetry,
 }: Props) {
   const prefix=onRehearseRow?'':'compare-'
+  function onQuoteChange(next: Quote) {
+    commit(next.ocr_review && next.ocr_review !== 'pending' ? {...next, ocr_review:'pending'} : next)
+  }
   const flagMap = new Map(rowFlags.map((f) => [f.row_id, f]))
   const [undo, setUndo] = useState<{ before: Quote; after: Quote }>()
   function addDraft(rows: { description: string; amount: string }[]) {
@@ -55,7 +58,7 @@ export function EditableLineItemTable({
       items.push({ ...row, id: nextRowId(items), quantity: '1', unit: null, rate: null,
         item_type: 'other', raw_text: null, readable: true })
     }
-    const after = { ...quote, line_items: items }
+    const after: Quote = { ...quote, line_items: items, ocr_review: quote.ocr_review ? 'pending' : undefined }
     setUndo({ before: quote, after })
     onQuoteChange(after)
   }
@@ -140,6 +143,17 @@ export function EditableLineItemTable({
 
   return (
     <div className="card">
+      {quote.ocr_review && <fieldset>
+        <legend>Check against the original</legend>
+        <p>Leave unchecked for partial pages, unclear figures or a carried balance. Editing resets these checks.</p>
+        <label><input type="checkbox" checked={quote.ocr_review !== 'pending'}
+          onChange={e => commit({...quote, ocr_review:e.target.checked ? 'amounts' : 'pending'})} />
+          I checked all pages, amounts, credits, taxes and the final total.</label>
+        {quote.ocr_review !== 'pending' && quote.line_items.some(i => i.rate != null && i.quantity != null) &&
+          <p><label><input type="checkbox" checked={quote.ocr_review === 'verified'}
+            onChange={e => commit({...quote, ocr_review:e.target.checked ? 'verified' : 'amounts'})} />
+            Rates use the listed units and include line discounts. Check quantity × rate.</label></p>}
+      </fieldset>}
       <div className="card-header">
         <div>
           <h2 id={prefix+'ledger-heading'} tabIndex={-1} className="card-title">Check line items</h2>
