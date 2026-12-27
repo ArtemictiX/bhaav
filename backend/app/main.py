@@ -16,6 +16,7 @@ from app.config import get_settings
 from app.mcp_server import router as mcp_router
 from app.sectors import SECTORS, resolve_sector
 from app.diff_engine import budget_preview, compare_quotes, prepare_service_note
+from app.receipt_check import ReceiptRequest, check_receipt
 from app.schemas import BudgetPreviewRequest, ServiceRequest
 from app.india_rules import audit_india_rules
 from app.math_engine import audit_math, audit_totals, build_verdict_text
@@ -486,6 +487,14 @@ def service_note(req: ServiceRequest) -> dict[str, str]:
         return prepare_service_note(req)
     except ValueError as exc:
         raise HTTPException(422, detail=str(exc)) from exc
+
+
+@app.post("/api/compare/receipt")
+def receipt_endpoint(req: ReceiptRequest) -> JSONResponse:
+    try:
+        return JSONResponse(check_receipt(req), headers={"Cache-Control": "no-store"})
+    except ValueError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=422, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/compare", response_model=CompareResult)
