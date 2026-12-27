@@ -4,7 +4,7 @@
 
 | Product | Implemented path | Fixture behavior | Live evidence | Submitted | Credited |
 |---|---|---|---|---|---|
-| Document AI | Extract | Bundled ledgers | Eight paired cropped tables + 12-doc public synthetic Indian GST pilot | ? | ? |
+| Document AI | Extract | Bundled ledgers | Eight paired cropped tables + 12-doc synthetic Indian GST pilot + 12 masked real retail/kaccha tables (`basic`) | ? | ? |
 | Prism | Visual checks and row decisions | Saved decisions or abstention | Synthetic checks | ? | ? |
 | 105B | Questions and rehearsal | Templates | Synthetic rehearsal | ? | ? |
 | Mayura | Verdict translation | Recorded sample or fallback | Nine translated languages | ? | ? |
@@ -70,4 +70,5 @@ Keep both hosted services in fixture configuration. All 10 Indian languages (`hi
 
 ## Real-World Benchmark & Optional Share Intake Notes
 - Public real-world retail/kaccha table benchmark (`12` masked crops, `basic` only, `₹12.00` ceiling under one `BatchBudgetGuard`, zero retries) is kept strictly separate from synthetic pilots and pending personal `A–I` bills; raw inputs/outputs stay gitignored locally.
+- For OCR uploads, verify that Review asks for the original before showing a difference. A continuation page must stay unconfirmed. Check that Compare and planning wait, that the spoken verdict and reply avoid speculative deltas, and that edits clear confirmation. Confirming amounts alone must leave uncertain pack rates for review. Manual and synthetic controls should still show genuine discrepancies immediately.
 - Opt-in PWA share intake (`VITE_SHARE_TARGET=true`) remains **disabled by default** on staging builds until physical Android share-sheet and hosting-origin POST privacy checks are signed off.

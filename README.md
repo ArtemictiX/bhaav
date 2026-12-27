@@ -57,7 +57,7 @@ flowchart LR
 
 | Product | Implemented path | Fixture behavior | Live evidence | Submitted | Credited |
 |---|---|---|---|---|---|
-| Document AI | Extract | Bundled ledgers | Eight paired cropped tables + 12-doc public synthetic Indian GST pilot | ? | ? |
+| Document AI | Extract | Bundled ledgers | Eight paired cropped tables + 12-doc synthetic Indian GST pilot + 12 masked real retail/kaccha tables (`basic`) | ? | ? |
 | Prism | Visual checks and row decisions | Saved decisions or abstention | Synthetic checks | ? | ? |
 | 105B | Questions and rehearsal | Templates | Synthetic rehearsal | ? | ? |
 | Mayura | Verdict translation | Recorded sample or fallback | Nine translated languages | ? | ? |
@@ -158,7 +158,7 @@ Separately from the 8 web crops, the 12 public synthetic GST bills above, and pe
 | Aggregate Metric (12 Masked Real Indian Retail/Kaccha Tables) | `basic` (Observed) |
 | :--- | :---: |
 | Completed pages (single pass, `max_retries=0`) | `12/12` |
-| Exact ordered scorable line-item amounts (to the paisa) | `149/149` (`100.0%`, `0` wrong/missing, `5` extra promo/credit/overwritten rows) |
+| Product amounts found in order | `149/149` legible reference amounts recovered among `154` returned values. This measures recall by value and order only. |
 | Exact printed subtotals | `9/9` |
 | Exact printed payable totals | `8/10` (`1` single-digit misread, `1` pre-roundoff decimal vs rounded integer) |
 | Exact CGST + SGST component pairs / combined tax sums | `5/9` pairs (`7/9` combined tax sums) |
@@ -167,9 +167,10 @@ Separately from the 8 web crops, the 12 public synthetic GST bills above, and pe
 | Budget ceiling (`BatchBudgetGuard`, `100p/page`) | `₹12.00` (`1,200` paise) |
 
 **Field findings & honest limitations:**
-- **Handwritten kaccha slip:** Extracted all four handwritten line amounts and the written total in `7.71 s` and flagged the written-sum discrepancy for human inspection (without claiming confirmed savings, since an overwritten row makes human visual confirmation mandatory).
-- **Wholesale trade-billing noise vs OCR accuracy:** Across the 12 bills, `47` of `62` red math flags were `ROW_ARITHMETIC_MISMATCH` caused by Indian FMCG wholesale conventions (per-case vs per-piece rates, MRP columns, and line-level scheme discounts before taxable value) rather than wrong extracted amounts (`149/149` line amounts were exact), alongside `6` `TAX_RATE_MISMATCH` flags on multi-slab GST schedules where each tax rate applies to a subset slab.
-- **Scope honesty:** These are masked table-only crops from one public retail dataset (never pooled with `HF-01..12` or personal `A–I` full phone photographs, which remain pending human-consented collection).
+- **What the numbers cover.** The visual reference has 150 visible product rows. One overwritten amount was excluded. Independent human signoff remains pending. Matching equal amounts in sequence cannot establish row identity or description accuracy. Five returned values were unmatched, including credits and the overwritten entry. Three entries were flagged unreadable despite having numeric values. A credit outside the product denominator was read as ₹60 instead of ₹60.55.
+- **Audit quality.** The original run raised 62 red alerts on 11 pages, including 47 quantity × rate and six tax-rate checks. Pack sizes, discounts, rounding and incomplete pages can affect these checks. Their exact causes and the number of genuine errors remain unverified. A handwritten ₹4 difference depended on an overwritten amount.
+- **Offline replay.** With all 12 saved ledgers awaiting source review, the app withheld red alerts and displayed conditional checks. As a stress test, marking every page complete without corrections restored 6 alerts. Also approving every rate basis restored 53 alerts in total. These hypothetical confirmations include incomplete pages and unverified rates. They show why checking the source matters. No fresh OCR ran, and the replay does not measure a false-positive rate.
+- **Scope.** Keep these masked retail tables separate from synthetic GST samples, earlier web crops and pending consented full phone photos.
 
 ### What We Caught & Fixed During Live Testing
 - **`doc_ai.extract` `400 MODEL_INVALID`:** Passing `model="sarvam-vision"` fails; omitting `model` uses the valid default `sarvam-vision-v1`.
