@@ -3,13 +3,19 @@
 > **Track:** Resolution 03 — Save More Money (Sarvam AI Year-End Hackathon, Dec 25–30, 2026)  
 > BHAAV checks Indian estimates, settlements and bills in rupees. Trace a discrepancy to its source row, correct the figures, prepare a reply and compare the revised bill.
 
-## What BHAAV Solves
+## Would you question a ₹2,000 bill if the estimate was also ₹2,000?
+
+[Open the electrician example](https://bhaav-staging.vercel.app/). Materials dropped from ₹1,000 to ₹700 and a ₹300 visit fee appeared. Tap **Ask about ₹300** to practise asking when the fee was agreed. The total changed by ₹0. The fee needs clarification before anyone can claim savings.
 
 [Try the synthetic garage estimate](https://bhaav-staging.vercel.app/?sample=garage#review). The four charges add up to ₹15,600. The printed subtotal is ₹16,000. Open **Items** to check the original lines, then **Reply** to ask the garage about the ₹400 discrepancy. Only record savings if the vendor confirms a reduction.
 
-The hosted demo runs in **fixture mode** (`BHAAV_MODE=fixture`, ₹0 provider spend) using synthetic samples and manual entry. Live document extraction, translation, speech, and local voice-agent rehearsal require a separately configured backend.
+**Listen in your language.** Open the unchanged garage example, choose a language and press **Listen**. Check that ₹18,880 is the total and ₹400 is the discrepancy. Each link opens a recorded Bulbul verdict. The [transcripts and speaker settings](backend/fixtures/samples/synthetic_garage/verdicts/manifest.json) let reviewers check the wording.
 
-> **Hosted vs Local Release Status:** Public staging (`https://bhaav-staging.vercel.app` + `https://bhaav-api-m2f3.onrender.com`) runs in **fixture mode** (`BHAAV_MODE=fixture`, ₹0 provider spend) serving all **6 synthetic samples**, **13 specialized sectors + general fallback**, **Call Practice**, the **BHAAV Sahaayak** question library, the read-only **Cowork MCP** endpoint (`/api/mcp`), and **pre-recorded live Bulbul v4 Flash verdict audio in all 10 Indian languages (+ English)** for the unmodified synthetic garage sample. Live OCR uploads, live translation on custom text, and loopback-only **BHAAV Sahaayak** live voice sessions require a separately configured local backend.
+[Hindi](backend/fixtures/samples/synthetic_garage/verdicts/hi-IN.mp3), [Bengali](backend/fixtures/samples/synthetic_garage/verdicts/bn-IN.mp3), [Tamil](backend/fixtures/samples/synthetic_garage/verdicts/ta-IN.mp3), [Telugu](backend/fixtures/samples/synthetic_garage/verdicts/te-IN.mp3), [Marathi](backend/fixtures/samples/synthetic_garage/verdicts/mr-IN.mp3), [Gujarati](backend/fixtures/samples/synthetic_garage/verdicts/gu-IN.mp3), [Kannada](backend/fixtures/samples/synthetic_garage/verdicts/kn-IN.mp3), [Malayalam](backend/fixtures/samples/synthetic_garage/verdicts/ml-IN.mp3), [Punjabi](backend/fixtures/samples/synthetic_garage/verdicts/pa-IN.mp3), [Odia](backend/fixtures/samples/synthetic_garage/verdicts/od-IN.mp3).
+
+**Try the same check in [Sarvam Cowork](COWORK.md).** The read-only connector compares both bills and flags the new line even when the totals match. It cannot send messages or record savings.
+
+**Hosted access.** The [backend status](https://bhaav-api-m2f3.onrender.com/api/health) reports the current mode. Six synthetic examples and recorded garage verdicts work without a personal key. The public live pilot has spending limits. Use only redacted documents you have permission to share. Uploads and custom edits can go to Sarvam. Dedicated voice-agent sessions and voice cloning are off on the public host.
 
 ### Universal Bill Coverage (6 Synthetic Samples + 13 Sectors + General Fallback)
 
@@ -65,7 +71,7 @@ flowchart LR
 | Saaras | Transcription | Manual entry | Hindi and mixed speech sample | ? | ? |
 | Voice Agents | Sahaayak | Practice questions | Local EN, HI and Hinglish pilot | ? | ? |
 | Dictate | Line entry | Text parser | Audio pending | ? | ? |
-| Cowork | [MCP](COWORK.md) | Read-only tools | Hosted endpoint reported, Cowork session unverified | ? | ? |
+| Cowork | [MCP](COWORK.md) | Read-only tools | Hosted discovery and all three tool calls verified over HTTP, Cowork session unverified | ? | ? |
 | Token Factory | [Compare suggestions](backend/app/sarvam/token_factory.py) | Shared words only | Mocked, embeddings pending | ? | ? |
 | Content Studio | [Self-voice](backend/app/sarvam/content_studio.py) | Script preview only | Mocked, pilot blocked | ? | ? |
 

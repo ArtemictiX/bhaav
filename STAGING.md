@@ -24,7 +24,7 @@
 | Saaras | Transcription | Manual entry | Hindi and mixed speech sample | ? | ? |
 | Voice Agents | Sahaayak | Practice questions | Local EN, HI and Hinglish pilot | ? | ? |
 | Dictate | Line entry | Text parser | Audio pending | ? | ? |
-| Cowork | [MCP](COWORK.md) | Read-only tools | Hosted endpoint reported, Cowork session unverified | ? | ? |
+| Cowork | [MCP](COWORK.md) | Read-only tools | Hosted discovery and all three tool calls verified over HTTP, Cowork session unverified | ? | ? |
 | Token Factory | [Compare suggestions](backend/app/sarvam/token_factory.py) | Shared words only | Mocked, embeddings pending | ? | ? |
 | Content Studio | [Self-voice](backend/app/sarvam/content_studio.py) | Script preview only | Mocked, pilot blocked | ? | ? |
 

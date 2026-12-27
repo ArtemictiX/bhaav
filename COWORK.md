@@ -1,5 +1,13 @@
 # Connect BHAAV to Cowork
 
+In [Sarvam Cowork](https://docs.sarvam.ai/changelog/2026/11/30), add a private connector, test the connection and attach it to your agent. Use the settings below. Then try this synthetic example in a new conversation.
+
+> Use bhaav_compare_bills. My estimate was wiring ₹2,000. The final bill says wiring ₹1,700 and visit fee ₹300. Both totals are ₹2,000. Give each row a short local id and use decimal strings. What changed, and what should I ask before paying?
+
+Expand the tool result. Look for `total_delta: "0.00"`, `scope_rows: [2]` and a question about approval. The new fee offsets the reduction. There is no verified saving. A conversational answer without a tool invocation does not demonstrate the connector.
+
+On 28 December 2026 a direct HTTP check against the hosted endpoint initialized the protocol, discovered all three tools, reproduced that comparison, calculated the garage discrepancy of ₹400 and returned a Hinglish garage question. This verifies the server. A session inside Cowork still needs independent confirmation.
+
 Use a remote MCP connector with HTTP transport. Name it BHAAV, enter `https://bhaav-api-m2f3.onrender.com/api/mcp` and select no authentication. Leave headers and secrets empty. If your client requires OAuth or SSE, use a client that supports stateless JSON responses over HTTP POST. A browser GET returns service metadata only.
 
 This is a public, read-only endpoint. Anyone with the URL can call it. Use synthetic data or reviewed, redacted structured amounts only. Exclude names, account numbers, GSTINs, addresses, health details, raw photos and voice. Your client may keep conversation history. Review the arguments before sending.
