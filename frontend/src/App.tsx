@@ -6,6 +6,8 @@ import { useSharedBill } from './sharedBill'
 import { go, money, usePage } from './navigation'
 import './notebook.css'
 import { CompareView } from './components/CompareView'
+import { BillReveal } from './components/BillReveal'
+import { BillWalkthrough } from './components/VisualEvidence'
 import { FamilyVoicePanel } from './components/FamilyVoicePanel'
 import { EditableLineItemTable } from './components/EditableLineItemTable'
 import { FindingsPanel } from './components/FindingsPanel'
@@ -18,6 +20,7 @@ import { Sahaayak } from './components/Sahaayak'
 import { ServicePlan, type SavedEstimate } from './components/ServicePlan'
 import { TelemetryStrip } from './components/TelemetryStrip'
 import type {
+  AuditResult,
   AnalyzeResponse,
   HealthResponse,
   LangCode,
@@ -72,6 +75,21 @@ function makeManualEmptyQuote(): Quote {
     terms: { warranty: null, timeline: null, payment: null, old_parts: null },
     language: 'en-IN',
   }
+}
+
+type Box = { item: LineItem; rowNum: number }
+
+function reviewStops(boxes: Box[], audit: AuditResult) {
+  return boxes.flatMap(({ item, rowNum }) => {
+    // A subtotal discrepancy doesn't establish which individual line is wrong.
+    const math = audit.math_findings.find(f => f.row_ids.length === 1 && f.row_ids[0] === item.id &&
+      !/TOTAL|ROUNDING|SOURCE/.test(f.code))
+    const rule = audit.rule_findings.find(f => f.row_ids.includes(item.id))
+    const flag = audit.row_flags.find(f => f.row_id === item.id && !['clear', 'abstain'].includes(f.label))
+    const message = !item.readable ? 'Check this unreadable line against the original.' :
+      math?.message || rule?.message || flag?.message
+    return message ? [{ id: item.id, rowNum, message }] : []
+  })
 }
 
 function hasBox(item: LineItem) {
@@ -135,6 +153,7 @@ export default function App() {
   const [practiceNote, setPracticeNote] = useState<string>()
   const [savedEstimate, saveEstimate] = useState<SavedEstimate>()
   const [comparisonVersion, resetComparison] = useState(0)
+  const [startWithVisit, setStartWithVisit] = useState(false)
   const [usingSnapshot, setUsingSnapshot] = useState(false)
 
   const debounceRef = useRef<number | null>(null)
@@ -657,6 +676,8 @@ export default function App() {
   const needsQuote = !quote && !loadingStage && !uploadedFile
   const inQuote = page !== 'compare' && page !== 'outcomes'
   const pendingSource = quote?.ocr_review === 'pending'
+  const stops = audit && !auditStale && !pendingSource && !reauditing && imagePreviewUrl
+    ? reviewStops(boxedItems, audit) : []
   const title = auditStale ? 'Check the entries' : pendingSource ? 'Check the original bill' : mathDiscrepancyConflict ? 'Conflicting checks'
     : redMathCount ? (mathDiscrepancyDisplay ? money(mathDiscrepancyDisplay)+' difference' : redMathCount+' checks failed')
     : unreadableCount || audit?.math_status === 'inconclusive' ? 'Incomplete figures'
@@ -701,6 +722,7 @@ export default function App() {
       <Header page={page} resume={!!quote}/>
       <main id="paper" tabIndex={-1}>
         {shownPair && <div hidden={page!=='compare'}><CompareView key={comparisonVersion} isLiveMode={isLiveMode} universal={health?.universal_bills}
+          startWithVisit={startWithVisit && comparisonVersion === 0}
           suggestEnabled={page==='compare' && health?.token_factory_available === true}
             saved={savedEstimate} onUseSnapshot={setUsingSnapshot}
             current={!auditStale && !activeSampleId && quote?.line_items.length ? quote : undefined}/></div>}
@@ -732,8 +754,10 @@ export default function App() {
               <small>All samples are synthetic</small>
             </div>
             <div className="welcome" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)void handleFileSelected(f)}}>
-              <h1>{page==='practice'?'Choose a quote to practice with.':<>Check a quote before you <span className="ink-line">pay.</span></>}</h1>
-              <p>Check an INR bill, ask about unclear fees and compare the final charge with your estimate.</p>
+              <h1>{page==='practice'?'Choose a quote to practice with.':<>Spot new fees before you <span className="ink-line">pay.</span></>}</h1>
+              {page==='home' ? <BillReveal ready={!!health && !loadingStage}
+                onCompare={shownPair ? undefined : () => { setStartWithVisit(true); go('compare') }}/>
+                : <p>Check an INR bill, ask about unclear fees and compare the final charge with your estimate.</p>}
               <input
                 ref={fileInputRef}
                 type="file"
@@ -765,7 +789,7 @@ export default function App() {
               <button disabled={!health || !!loadingStage} className="text-action" onClick={()=>handleStartManualEntry()}>Enter items manually</button>
               {quote && <a className="text-action" href="#review">Resume quote</a>}
               {!health ? !connectionError && <small role="status">Connecting to BHAAV. This can take a minute.</small>
-                : <small>{isLiveMode?'Remove names, QR codes, medical details and shipment IDs before uploading to Sarvam. INR only, up to 8 MB.':'Demo mode (no live OCR): try a synthetic sample, or attach a redacted photo for manual entry beside it.'}</small>}
+                : <small>{isLiveMode?'Remove names, QR codes, medical details and shipment IDs before uploading to Sarvam. INR only, up to 8 MB.':'Demo mode. Enter amounts beside a redacted photo or try a sample. No automatic scanning.'}</small>}
               {connectionError && <div className="banner red" role="alert">
                 {connectionError}
                 <button className="btn" type="button" onClick={() => {
@@ -888,6 +912,10 @@ export default function App() {
                   )}
                   {hasClarifications && !auditStale && <small>{money(clarifyExposureDisplay)} in items need detail. This amount is not a saving.</small>}
                   <a href="#items" className="text-action">{imagePreviewUrl?'See original and edit items':'Edit items'}</a>
+                  {!!stops.length && <button className="text-action" onClick={() => {
+                    setZoomed(false)
+                    handleHighlightRows([stops[0].id])
+                  }}>Inspect flagged lines ({stops.length})</button>}
                 </div>
                 <section>
                   <h1 aria-live="polite">{title}</h1>
@@ -1003,6 +1031,12 @@ export default function App() {
                       </button>
                     )}
                   </div>
+                  <BillWalkthrough stops={stops} selected={selectedProofRow?.item.id}
+                    onSelect={id => {
+                      setZoomed(false)
+                      if (window.innerWidth > 900) selectRowFromBill(id)
+                      else setHighlightedRowIds([id])
+                    }}/>
                   {imagePreviewUrl && selectedProofRow && (
                     <div className="proof-crop-card" aria-label={`Zoomed excerpt for row ${selectedProofRow.rowNum}`}>
                       <div className="proof-crop-head">
@@ -1026,7 +1060,9 @@ export default function App() {
                         <img src={imagePreviewUrl} alt="Uploaded estimate source" />
                         {boxedItems.map(({ item, rowNum }) => {
                           const [x1, y1, x2, y2] = item.bbox_norm!
-                          const flag = audit.row_flags.find((f) => f.row_id === item.id)
+                          const flag = !auditStale && !pendingSource && !reauditing
+                            ? audit.row_flags.find((f) => f.row_id === item.id) : undefined
+                          const flagged = stops.some(s => s.id === item.id)
                           const isSelected = highlightedRowIds.includes(item.id)
                           const tone = !item.readable
                             ? 'grey'
@@ -1041,7 +1077,7 @@ export default function App() {
                               type="button"
                               aria-pressed={isSelected}
                               aria-label={`Select row ${rowNum}: ${item.description.trim() || 'unreadable line'} on bill`}
-                              className={`bbox-rect bbox-${tone} ${isSelected ? 'active' : ''}`}
+                              className={`bbox-rect bbox-${tone} ${flagged ? 'needs-check' : ''} ${isSelected ? 'active' : ''}`}
                               style={{
                                 left: `${x1 * 100}%`,
                                 top: `${y1 * 100}%`,

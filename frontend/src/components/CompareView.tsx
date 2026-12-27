@@ -1,5 +1,8 @@
 import { EditableLineItemTable } from './EditableLineItemTable'
 import { MatchSuggestions } from './MatchSuggestions'
+import { ReceiptCheck, LineEvidence } from './ReceiptCheck'
+import { ChangeMap } from './VisualEvidence'
+import { VoiceAgentPanel } from './VoiceAgentPanel'
 import { CopyNote, type SavedEstimate } from './ServicePlan'
 import { money } from '../navigation'
 import { useEffect, useRef, useState } from 'react'
@@ -8,6 +11,7 @@ import type { CompareResult, CompareSample, Quote } from '../types'
 import { hasAmbiguousNegativeQuote, validateAndNormalizeQuote } from '../utils/money'
 
 interface Props {
+  startWithVisit?: boolean
   suggestEnabled?: boolean
   isLiveMode: boolean
   universal?: boolean
@@ -23,7 +27,7 @@ function isPositiveDecimal(val: string | null | undefined): boolean {
   return /[1-9]/.test(cleaned)
 }
 
-export function CompareView({ isLiveMode, suggestEnabled, current, universal, saved, onUseSnapshot }: Props) {
+export function CompareView({ isLiveMode, suggestEnabled, current, universal, saved, onUseSnapshot, startWithVisit }: Props) {
   const [reference, setReference] = useState<SavedEstimate>()
   const [visit, setVisit] = useState(false)
   const [checkedTime, setCheckedTime] = useState<'unknown' | 'late' | 'on-time'>('unknown')
@@ -58,9 +62,13 @@ export function CompareView({ isLiveMode, suggestEnabled, current, universal, sa
       .then((list) => {
         setSamples(list)
         if (list.length > 0) {
-          setEstimate(list[0].estimate)
-          setFinalBill(list[0].final_bill)
-          return compareQuotesApi(list[0].estimate, list[0].final_bill, controller.signal)
+          const first = startWithVisit ? list.find(s => s.id === 'service_visit') : list[0]
+          if (!first) throw new Error('Electrician example unavailable. Choose another bill.')
+          const isVisit = first.id === 'service_visit'
+          setVisit(isVisit)
+          setEstimate(first.estimate)
+          setFinalBill(first.final_bill)
+          return compareQuotesApi(first.estimate, first.final_bill, controller.signal, isVisit ? '0' : undefined)
         }
         setError("No sample bills available. Retry or upload a pair of bills in live mode.")
         return null
@@ -74,7 +82,7 @@ export function CompareView({ isLiveMode, suggestEnabled, current, universal, sa
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
-  }, [retry])
+  }, [retry, startWithVisit])
 
   async function recompute(nextEst: Quote, nextFinal: Quote, baseline: SavedEstimate | null = reference ?? null, demo = visit) {
     compareAbortRef.current?.abort()
@@ -192,6 +200,9 @@ export function CompareView({ isLiveMode, suggestEnabled, current, universal, sa
   const errors=Object.fromEntries(Object.entries(inputErrors).filter(([k])=>k.startsWith(prefix)).map(([k,v])=>[k.slice(prefix.length),v]))
   const hasLedgerConflict = result?.has_conflict ?? false
   const example = samples.find(s => s.id === 'service_visit')
+  const originalVisit = visit && !!example && JSON.stringify([estimate, finalBill]) ===
+    JSON.stringify([example.estimate, example.final_bill]) && example.final_bill.total_stated === '2000' &&
+    example.final_bill.line_items[2]?.description === 'Visit fee' && example.final_bill.line_items[2].amount === '300'
   const over = result?.above_limit && isPositiveDecimal(result.above_limit)
   const singleChange = result?.scope_rows?.length === 1 ? finalBill?.line_items[result.scope_rows[0]-1] : undefined
 
@@ -269,6 +280,9 @@ export function CompareView({ isLiveMode, suggestEnabled, current, universal, sa
         </div>
       </section>}
 
+      {result && <ChangeMap key={JSON.stringify(result.findings)} result={result}/>}
+      {result && originalVisit && finalBill && !hasLedgerConflict && !busy && !checking &&
+        <VoiceAgentPanel quote={finalBill} live={false} visitDemo />}
       {result && (reference || visit || result.billing_question) && <section className="billing-check">
         <h2>{result.scope_rows?.length ? 'Check the work order' : 'Your review limit'}</h2>
         {result.review_limit && <p>{over ? money(result.above_limit) + ' above' : 'Within'} your {money(result.review_limit)} limit.</p>}
@@ -313,6 +327,8 @@ export function CompareView({ isLiveMode, suggestEnabled, current, universal, sa
                       )}
                     </summary>
                     <p className="finding-msg">{f.message}</p>
+                    {estimate && finalBill && <LineEvidence finding={f} estimate={estimate} invoice={finalBill}
+                      blocked={hasLedgerConflict} />}
                   </details>
                 ))}
               </div>
@@ -320,6 +336,9 @@ export function CompareView({ isLiveMode, suggestEnabled, current, universal, sa
           </div>
         </div>
       )}
+      {result && !hasLedgerConflict && finalBill && !busy && !checking && !loading &&
+        <ReceiptCheck invoice={finalBill} demo={!custom || !!reference?.synthetic}
+          visit={originalVisit} />}
     </div>
   )
 }

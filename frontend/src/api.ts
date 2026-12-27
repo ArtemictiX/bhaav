@@ -133,6 +133,11 @@ function privatePost<T>(path: string, data: unknown, signal: AbortSignal) {
   }, TIMEOUT_AUDIO_MS)
 }
 
+export function checkReceipt(invoice: Quote, receipt: Quote, paid: string, signal: AbortSignal) {
+  return privatePost<{ invoice: string; paid: string; reduction: string }>(
+    '/api/compare/receipt', { invoice, receipt, paid, same_work: true }, signal)
+}
+
 export function suggestMatches(data: { revision: string; estimate_rows: MatchRow[]; final_rows: MatchRow[] }, signal: AbortSignal) {
   return privatePost<MatchResponse>('/api/compare/suggest-matches', data, signal)
 }

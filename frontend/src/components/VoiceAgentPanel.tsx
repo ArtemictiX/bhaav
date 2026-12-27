@@ -5,7 +5,28 @@ import type { LangCode, Quote } from '../types'
 interface Props {
   quote: Quote
   live: boolean
-  onNote: (text: string) => void
+  onNote?: (text: string) => void
+  visitDemo?: boolean
+}
+
+function visitScript(hi: boolean): CallScript {
+  return {
+    kind: 'row', suggestion: null,
+    turns: hi ? [
+      'नमस्ते, मैं भाव का एआई सहायक हूँ। सामान सस्ता हुआ, फिर भी बिल ₹2,000 है। ये ₹300 किस लिए हैं?',
+      'विज़िट चार्ज है। ये पहले तय नहीं हुआ था। इसे हटा देता हूँ। अब बिल ₹1,700 है।',
+      'तो वही काम, कुल ₹1,700। सही है?',
+      'हाँ, ₹1,700। नया बिल भेजता हूँ।',
+    ] : [
+      'Hi, I’m BHAAV’s AI assistant. Materials cost less, but the bill is still ₹2,000. What’s the ₹300 charge?',
+      'That’s a visit fee. We didn’t agree on it, so I’ll waive it. That brings it to ₹1,700.',
+      'Just checking, the same work for ₹1,700 in total?',
+      'Yes, ₹1,700. I’ll send the corrected bill.',
+    ],
+    steps: hi ? ['नई रकम', 'दोहराई', 'पुष्टि'] : ['Offer', 'Read back', 'Confirmed'],
+    recap: hi ? 'कृपया बिना विज़िट चार्ज के ₹1,700 का नया बिल भेजें।' :
+      'Please send the revised ₹1,700 bill for the same work with the visit fee waived.',
+  }
 }
 
 export function VoiceAgentPanel(props: Props) {
@@ -15,14 +36,21 @@ export function VoiceAgentPanel(props: Props) {
   const [version, restart] = useState(0)
   const ref = useRef<HTMLDialogElement>(null)
   const desk = props.quote.vendor_type === 'hospital' ? 'billing desk' : 'vendor'
+  const titleId = props.visitDemo ? 'visit-call-heading' : 'call-heading'
+  useEffect(() => {
+    if (!open) return
+    const close = () => ref.current?.close()
+    window.addEventListener('hashchange', close)
+    return () => window.removeEventListener('hashchange', close)
+  }, [open])
   return <>
     <button className="btn" onClick={() => {
       setInteractive(false)
       setOpen(true)
       ref.current?.showModal()
-    }}>Play demo call</button>
-    <dialog ref={ref} className="call-sheet" aria-labelledby="call-heading" onClose={() => setOpen(false)}>
-      <header><h2 id="call-heading">Call practice</h2>
+    }}>{props.visitDemo ? 'Play Sahaayak’s ₹300 example' : 'Play demo call'}</button>
+    <dialog ref={ref} className="call-sheet" aria-labelledby={titleId} onClose={() => setOpen(false)}>
+      <header><h2 id={titleId}>{props.visitDemo ? 'Sahaayak demo' : 'Call practice'}</h2>
         <button className="btn" onClick={() => ref.current?.close()}>Close</button>
       </header>
       {open && <>
@@ -31,9 +59,9 @@ export function VoiceAgentPanel(props: Props) {
           <select aria-label="Call language" value={lang} onChange={e => setLang(e.target.value as LangCode)}>
             <option value="en-IN">English</option><option value="hi-IN">हिन्दी</option>
           </select>
-          <button className="btn" onClick={() => setInteractive(!interactive)}>
+          {!props.visitDemo && <button className="btn" onClick={() => setInteractive(!interactive)}>
             {interactive ? 'Watch demo' : 'Play the ' + desk}
-          </button>
+          </button>}
           <button className="text-action" onClick={() => restart(v => v + 1)}>{interactive ? 'Start over' : 'Replay'}</button>
         </div>
         <CallSession key={lang + interactive + version} {...props} lang={lang} interactive={interactive} desk={desk}/>
@@ -47,12 +75,12 @@ function localVoices(lang: LangCode) {
   return window.speechSynthesis?.getVoices().filter(v => v.localService && v.lang.toLowerCase().startsWith(lang.slice(0, 2))) ?? []
 }
 
-function CallSession({ quote, lang, interactive, live, desk, onNote }: Props & {
+function CallSession({ quote, lang, interactive, live, desk, onNote, visitDemo }: Props & {
   lang: LangCode
   interactive: boolean
   desk: string
 }) {
-  const [script, setScript] = useState<CallScript>()
+  const [script, setScript] = useState<CallScript | undefined>(() => visitDemo ? visitScript(lang === 'hi-IN') : undefined)
   const [visible, show] = useState(1)
   const [paused, pause] = useState(false)
   const [captions, setCaptions] = useState(false)
@@ -70,6 +98,7 @@ function CallSession({ quote, lang, interactive, live, desk, onNote }: Props & {
   const hi = lang === 'hi-IN'
   const count = interactive ? (script?.turns.length ?? 0) : visible
   const completed = !!script?.recap && (interactive || finished)
+  const recapId = visitDemo ? 'visit-recap' : 'call-recap'
 
   useEffect(() => {
     if (!script) return
@@ -82,6 +111,7 @@ function CallSession({ quote, lang, interactive, live, desk, onNote }: Props & {
   }, [script, count, completed, declined, error])
 
   useEffect(() => {
+    if (visitDemo) return
     const controller = new AbortController()
     request.current = controller
     localVoices(lang)
@@ -89,7 +119,7 @@ function CallSession({ quote, lang, interactive, live, desk, onNote }: Props & {
       .then(data => { if (!controller.signal.aborted) setScript(data) })
       .catch(e => { if (!controller.signal.aborted) setError(e.message) })
     return () => request.current?.abort()
-  }, [quote, lang, interactive])
+  }, [quote, lang, interactive, visitDemo])
 
   useEffect(() => {
     if (!script || paused || finished || declined || (interactive && script.recap)) return
@@ -108,13 +138,18 @@ function CallSession({ quote, lang, interactive, live, desk, onNote }: Props & {
       if (!active) return
       clearTimeout(timer)
       setCaptions(true)
-      timer = window.setTimeout(advance, Math.max(1600, line.length * 38))
+      timer = window.setTimeout(advance, Math.max(1800, line.length * 48))
     }
     if (voices.length && !captions && window.SpeechSynthesisUtterance) {
       const spoken = line.replace(/₹([\d,]+(?:\.\d+)?)/g, (_, n: string) =>
         n.replaceAll(',', '') + (hi ? ' रुपये' : ' rupees'))
-      speech = new SpeechSynthesisUtterance(spoken)
-      speech.voice = voices[index % 2] ?? voices[0]
+      try {
+        speech = new SpeechSynthesisUtterance(spoken)
+        speech.voice = voices[index % 2] ?? voices[0]
+      } catch {
+        fallback()
+        return () => { active = false; clearTimeout(timer) }
+      }
       speech.lang = lang
       speech.rate = index % 2 ? 0.92 : 1
       speech.onstart = () => {
@@ -130,7 +165,10 @@ function CallSession({ quote, lang, interactive, live, desk, onNote }: Props & {
       speech.onerror = fallback
       // Some browsers list a local voice but never start it.
       timer = window.setTimeout(fallback, 1800)
-      try { window.speechSynthesis.speak(speech) } catch { fallback() }
+      try {
+        window.speechSynthesis.cancel?.()
+        window.speechSynthesis.speak(speech)
+      } catch { fallback() }
     } else fallback()
     return () => {
       active = false
@@ -183,15 +221,17 @@ function CallSession({ quote, lang, interactive, live, desk, onNote }: Props & {
         <small>{captions ? 'Text playback' : 'On-device voice'}</small>
       </div>
       <ol className="call-lines" aria-live="polite" lang={lang}>
-        {script.turns.slice(0, count).map((line, i) => <li key={i}>
-          <strong>{i % 2 ? (interactive ? 'You' : desk === 'vendor' ? 'Vendor' : 'Billing desk') : 'BHAAV'}</strong>
-          {line}
+        {script.turns.slice(0, count).map((line, i) => <li key={i} aria-current={i === count - 1 && !finished ? 'step' : undefined}>
+          <strong>{i % 2 ? (interactive ? 'You' : desk === 'vendor' ? 'Vendor' : 'Billing desk') : visitDemo ? 'Sahaayak' : 'BHAAV'}</strong>
+          <span>{line.split(/(₹[0-9,]+(?:\.\d+)?)/g).map((part,j) =>
+            part.startsWith('₹') ? <mark key={j}>{part}</mark> : part)}</span>
         </li>)}
       </ol>
       <ol ref={progress} className="call-checks" lang={lang} aria-label="Practice checks">
-        {script.steps.map((step, i) => <li key={step} className={i + 1 < count ? 'checked' : ''}>
-          {i + 1 < count ? '✓ ' : '○ '}{step}
-        </li>)}
+        {script.steps.map((step, i) => {
+          const checked = i + 1 < count && (interactive || finished || i + 2 < count)
+          return <li key={step} className={checked ? 'checked' : ''}>{checked ? '✓ ' : '○ '}{step}</li>
+        })}
       </ol>
       {declined && <p role="status">Unresolved. Ask for the calculation or package terms in writing before paying.</p>}
       {interactive && !declined && script.suggestion && <form onSubmit={e => { e.preventDefault(); void submit() }}>
@@ -210,15 +250,24 @@ function CallSession({ quote, lang, interactive, live, desk, onNote }: Props & {
         {live && <VoiceInput disabled={busy} onText={setDraft} onError={setError} onBusy={setBusy}/>}
       </form>}
       {completed && <div className="call-recap">
-        <label htmlFor="call-recap">WhatsApp follow-up</label>
-        <textarea ref={recap} id="call-recap" readOnly lang={lang} rows={3} value={script.recap ?? ''}/>
+        <label htmlFor={recapId}>WhatsApp follow-up</label>
+        <textarea ref={recap} id={recapId} readOnly lang={lang} rows={3} value={script.recap ?? ''}/>
         <div className="call-actions">
           <button className="btn btn-primary" onClick={copyRecap}>Copy draft</button>
-          <button className="text-action" disabled={saved} onClick={() => {
+          {visitDemo && <button className="btn" onClick={e => {
+            e.currentTarget.closest('dialog')?.close()
+            const panel = document.querySelector<HTMLDetailsElement>('#corrected-receipt')
+            if (panel) {
+              panel.open = true
+              panel.querySelector('summary')?.focus()
+              panel.scrollIntoView({ block: 'start' })
+            }
+          }}>Check the sample receipt</button>}
+          {onNote && <button className="text-action" disabled={saved} onClick={() => {
             onNote((script.kind === 'package' ? 'Package exclusions' : script.kind === 'row' ? 'Line amount' : 'Subtotal') +
               (hi ? ' in Hindi' : ' in English') + (interactive ? ' (role play)' : ' (demo)'))
             setSaved(true)
-          }}>{saved ? 'Added to Outcomes for this session' : 'Add practice note to Outcomes'}</button>
+          }}>{saved ? 'Added to Outcomes for this session' : 'Add practice note to Outcomes'}</button>}
         </div>
         {copy && <small role="status">{copy}</small>}
       </div>}

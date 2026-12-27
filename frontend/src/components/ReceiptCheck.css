@@ -1,0 +1,9 @@
+.line-evidence, .receipt-check {overflow-wrap:anywhere; min-width:0}
+.line-evidence {padding:0 16px 16px}
+.line-evidence dl {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:12px}
+.line-evidence dt {color:var(--muted);font-size:14px}
+.line-evidence dd {margin:4px 0;font-variant-numeric:tabular-nums}
+.receipt-check {margin-block:24px}
+.receipt-check .topic input,.line-evidence select {min-width:0;max-width:100%;min-height:44px}
+.receipt-confirm {display:flex;align-items:flex-start;gap:12px;padding-block:14px}
+.receipt-confirm input {flex:none;width:20px;height:20px}

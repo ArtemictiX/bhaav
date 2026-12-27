@@ -314,3 +314,78 @@ button.bbox-rect:focus-visible{outline:2px solid var(--accent);outline-offset:2p
  .mobile-dock .btn{min-height:44px;padding:8px 6px;font-size:14px;justify-content:center}
  #paper:has(input:focus,textarea:focus,select:focus) .mobile-dock{display:none}
 }
+
+/* Two equally long bills. Materials give way to the new fee. */
+.bill-reveal{margin:22px 0;max-width:460px;font-variant-numeric:tabular-nums}
+.bill-caption{font-size:14px;color:var(--muted);margin-bottom:10px}
+.bill-track{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px 14px;font-size:15px}
+.bill-track i{display:flex;height:24px;border:1.5px solid var(--ink);background:var(--surface-alt)}
+.bill-track b{width:50%;background:var(--surface-alt)}
+.bill-track b+b{border-left:1.5px solid var(--ink);background:var(--sky)}
+.bill-track i:last-of-type b:nth-child(2){width:35%}
+.bill-track b:nth-child(3){width:15%;background:repeating-linear-gradient(120deg,var(--yellow) 0 5px,#bda600 5px 6px)}
+.bill-key{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;font-size:14px;font-weight:600}
+.bill-key span,.bill-reveal mark{background:var(--sky);color:var(--print);padding:3px 6px}
+.bill-reveal mark{background:var(--yellow)}
+.bill-reveal .text-action{text-align:left}
+.bill-reveal table{width:100%;font-size:14px;border-collapse:collapse}
+.bill-reveal :is(th,td){text-align:right;padding:6px 0;border-bottom:1px dashed var(--border-strong)}
+.bill-reveal th:first-child{text-align:left;font-weight:500}
+.welcome .bill-reveal p{font-size:15px;color:var(--ink);margin:14px 0}
+@media(max-width:420px){
+ .bill-track{gap:8px;font-size:14px}
+ .bill-key{gap:6px;font-size:13px}
+ .bill-reveal table{font-size:13px}
+ .bill-reveal{margin:16px 0}
+}
+@media(prefers-reduced-motion:no-preference){
+ .bill-track i:last-of-type{background:var(--sky)}
+ .bill-track b:nth-child(3){transform-origin:right;animation:fee-swap .5s var(--ease-out) .25s both}
+ @keyframes fee-swap{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+ #fee-explainer:not([hidden]){animation:fee-print .24s var(--ease-out) both}
+ @keyframes fee-print{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
+}
+
+/* Evidence follows the ledger, including when motion is off. */
+.bill-tour{margin:0;padding:12px 14px;border-bottom:1px dashed var(--border-strong)}
+.bill-tour .tools{justify-content:space-between;gap:6px}
+.bill-tour p{margin:6px 0;font-size:14px}
+button.bbox-rect.needs-check{background:rgba(255,196,0,.11);border:1px dashed #975200}
+.image-overlay-stage:has(.active) button.needs-check:not(.active){background:transparent;border-color:transparent}
+button.bbox-rect.needs-check.active{background:rgba(255,222,0,.31);border:2px solid #854000}
+.call-lines li[aria-current=step]{background:var(--accent-soft)}
+.call-lines li[aria-current=step] mark,.resolution h3{background:var(--yellow);color:var(--print);padding:0 3px}
+.call-lines li:not([aria-current]) mark{background:none;color:inherit;font-weight:600}
+.call-lines mark{white-space:nowrap}
+.change-map,.resolution{margin:18px 0 24px;max-width:740px;font-variant-numeric:tabular-nums}
+.change-map h2,.resolution h3{font:600 clamp(18px,2vw,23px)/1.35 var(--sans);margin:0 0 12px;width:fit-content}
+.change-map small{display:block;color:var(--muted);margin-top:10px}
+.shift-bars>div,.shift-labels{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) repeat(2,minmax(95px,auto));gap:10px;align-items:center}
+.shift-bars>div{border-top:1px dashed var(--border-strong);padding:10px 0;font-size:15px}
+.shift-bars span,.shift-labels span{text-align:right}
+.shift-labels{color:var(--muted);font-size:14px;padding-bottom:5px}
+.shift-labels span:first-child{grid-column:3}
+.shift-labels span:before{content:"";display:inline-block;width:10px;height:10px;margin-right:5px;background:var(--sky);border:1px solid var(--ink)}
+.shift-labels span+span:before{background:var(--yellow)}
+.shift-track{display:grid;gap:4px;background:var(--surface-alt)}
+.shift-track i{height:10px;background:var(--sky);transform-origin:left}
+.shift-track i+i{background:var(--yellow)}
+.resolution{padding:16px 0;border-block:2px solid var(--ink)}
+.receipt-check{scroll-margin-top:12px}
+@media(hover:none),(prefers-reduced-motion:reduce){
+ .btn:not(:disabled):hover,button.reply-chip:hover{transform:none}
+}
+@media(max-width:680px){
+ .shift-bars>div,.shift-labels{grid-template-columns:1fr 1fr;gap:6px}
+ .shift-labels span:first-child,.shift-bars span:first-of-type{grid-column:1;text-align:left}
+ .shift-bars strong,.shift-track{grid-column:1/-1}
+ .shift-bars strong{font-size:14px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .shift-track i{animation:draw-amount .38s var(--ease-out) both}
+ .shift-track i+i{animation-delay:.16s}
+ .call-lines li[aria-current=step],.resolution h3{animation:fee-print .26s var(--ease-out)}
+ button.bbox-rect.needs-check.active:after{content:"";position:absolute;inset:0;background:rgba(255,200,0,.45);pointer-events:none;transform-origin:left;animation:draw-amount .42s var(--ease-out),fade-ink .38s .42s forwards}
+ @keyframes draw-amount{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+ @keyframes fade-ink{to{opacity:0}}
+}

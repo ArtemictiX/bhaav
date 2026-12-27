@@ -5,6 +5,7 @@ import { isAmbiguousNegativeItem, isNegativeNumeric, normalizeNumericInput } fro
 import { FlagBadge } from './FlagBadge'
 
 interface Props {
+  receiptMode?: boolean
   universal?: boolean
   detected?: VendorType
   dictateAvailable?: boolean
@@ -30,6 +31,7 @@ function nextRowId(items: LineItem[]): string {
 }
 
 export function EditableLineItemTable({
+  receiptMode = false,
   universal, detected,
   dictateAvailable = false,
   isLiveMode = false,
@@ -43,7 +45,7 @@ export function EditableLineItemTable({
   onRehearseRow,
   onTelemetry,
 }: Props) {
-  const prefix=onRehearseRow?'':'compare-'
+  const prefix=receiptMode?'receipt-':onRehearseRow?'':'compare-'
   function onQuoteChange(next: Quote) {
     commit(next.ocr_review && next.ocr_review !== 'pending' ? {...next, ocr_review:'pending'} : next)
   }
