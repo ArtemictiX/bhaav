@@ -17,6 +17,25 @@ def _rpc(method: str, params: dict | None = None, req_id: int | None = 1):
     return client.post("/api/mcp", json=payload)
 
 
+def test_cowork_discovery_and_unchanged_total_walkthrough():
+    tools = {t["name"]: t["inputSchema"]["properties"] for t in _rpc("tools/list").json()["result"]["tools"]}
+    compare = tools["bhaav_compare_bills"]
+    for bill in (compare["estimate"], compare["final_bill"], tools["bhaav_audit_quote"]["quote"]):
+        fields = bill["properties"]
+        assert fields["line_items"]["items"]["required"] == ["id"]
+        assert fields["line_items"]["items"]["properties"]["amount"]["type"] == "string"
+        assert fields["tax_lines"]["items"]["required"] == ["label"]
+        assert "gstin" not in fields and fields["gstin_present"]["type"] == "boolean"
+    estimate = {"line_items": [{"id": "a", "description": "Wiring", "amount": "2000"}], "total_stated": "2000"}
+    final = {"line_items": [{"id": "a", "description": "Wiring", "amount": "1700"},
+                            {"id": "b", "description": "Visit fee", "amount": "300"}], "total_stated": "2000"}
+    result = _rpc("tools/call", {"name": "bhaav_compare_bills",
+                                 "arguments": {"estimate": estimate, "final_bill": final}}).json()["result"]
+    data = json.loads(result["content"][0]["text"])
+    assert data["total_delta"] == "0.00" and data["scope_rows"] == [2]
+    assert data["billing_question"] and not data["has_conflict"]
+
+
 def test_mcp_info_initialize_and_read_only_tool_annotations():
     info = client.get("/api/mcp")
     assert info.status_code == 200

@@ -33,6 +33,40 @@ READ_ONLY_ANNOTATIONS = {
     "openWorldHint": False,
 }
 
+def _bill_input(description: str) -> dict[str, Any]:
+    """Self-contained schema for clients that cannot resolve nested model references."""
+    number = {"type": "string", "description": "Exact decimal digits, e.g. 1700.50. Omit unknown values."}
+    return {
+        "type": "object",
+        "description": description + " INR only. Exclude personal details and raw identifiers.",
+        "properties": {
+            "line_items": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["id"],
+                    "properties": {
+                        "id": {"type": "string", "description": "Unique local row label such as r1."},
+                        "description": {"type": "string"},
+                        "quantity": number, "rate": number, "amount": number,
+                        "unit": {"type": "string"}, "readable": {"type": "boolean"},
+                    },
+                },
+            },
+            "subtotal_stated": number, "total_stated": number, "discount": number,
+            "gstin_present": {"type": "boolean", "description": "Presence only. Never send a GSTIN."},
+            "tax_lines": {
+                "type": "array",
+                "items": {
+                    "type": "object", "required": ["label"],
+                    "properties": {"label": {"type": "string"}, "rate_percent": number,
+                                   "taxable_base": number, "amount": number},
+                },
+            },
+        },
+    }
+
+
 TOOLS: list[dict[str, Any]] = [
     {
         "name": "bhaav_audit_quote",
@@ -48,10 +82,7 @@ TOOLS: list[dict[str, Any]] = [
             "additionalProperties": False,
             "required": ["quote"],
             "properties": {
-                "quote": {
-                    "type": "object",
-                    "description": "Structured INR Quote object with line_items, optional subtotal_stated, tax_lines, discount, total_stated, vendor_type, and gstin_present (boolean only, never raw PII).",
-                },
+                "quote": _bill_input("Use the printed amounts. Never correct a total before checking it."),
             },
         },
         "annotations": READ_ONLY_ANNOTATIONS,
@@ -69,8 +100,8 @@ TOOLS: list[dict[str, Any]] = [
             "additionalProperties": False,
             "required": ["estimate", "final_bill"],
             "properties": {
-                "estimate": {"type": "object", "description": "Initial INR Quote object."},
-                "final_bill": {"type": "object", "description": "Final INR Quote object."},
+                "estimate": _bill_input("Original estimate before service."),
+                "final_bill": _bill_input("Final bill. Include new fees even if the total is unchanged."),
                 "extra_limit": {
                     "type": "string",
                     "description": "Optional extra INR tolerance threshold (e.g. '0' or '500').",
