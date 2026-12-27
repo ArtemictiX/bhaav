@@ -73,6 +73,8 @@ class QuoteTerms(BaseModel):
 
 
 class Quote(BaseModel, extra="forbid"):
+    # Set by the upload adapter, never inferred by OCR. None preserves manual and sample ledgers.
+    ocr_review: Literal["pending", "amounts", "verified"] | None = None
     @model_validator(mode="before")
     @classmethod
     def discard_legacy_identifier(cls, data: Any) -> Any:

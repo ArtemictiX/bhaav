@@ -220,7 +220,9 @@ def _run_audit_pipeline(
     math_findings, math_status = audit_math(quote)
 
     # 2. Structural flags (Prism live; cached fixture decisions otherwise)
-    if quote.vendor_type in SECTORS:
+    if quote.ocr_review == "pending":
+        row_flags, quote_flags = map_decisions_to_flags(quote, math_findings, {})
+    elif quote.vendor_type in SECTORS:
         row_flags, quote_flags = map_decisions_to_flags(quote, math_findings, {})
         events.append(make_event("Billing checks", "sector rules", 0, source="template",
                                  note="Local billing checks only. No price or coverage assessment."))

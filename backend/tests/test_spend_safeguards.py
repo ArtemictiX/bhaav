@@ -563,6 +563,7 @@ def test_adaptive_ocr_polling_respects_schedule_deadline_and_free_status_checks(
         q = extract_mod.run_extract(png, "bill.png", "image/png")
     assert len(q.line_items) == 1
     assert sleeps == [0.35, 0.6, 1.0, 1.5, 1.5]
+    assert q.ocr_review == "pending"
     # 5 status reads + 1 results read stayed 100% free; only 1 submission / 100 paise charged.
     assert guard.attempts_used == 1 and guard.spent_paise == 100
 

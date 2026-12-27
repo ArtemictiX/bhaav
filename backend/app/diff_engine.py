@@ -176,6 +176,8 @@ def prepare_service_note(req: ServiceRequest) -> dict[str, str]:
 def compare_quotes(estimate: Quote, final_bill: Quote, extra_limit: Decimal | None = None) -> CompareResult:
     """Deterministic Job Card / Estimate vs Final Bill diff engine (zero LLM)."""
     for name, doc in (("estimate", estimate), ("final bill", final_bill)):
+        if doc.ocr_review == "pending":
+            raise ValueError(f"Check all pages, amounts and credits on the {name} before comparing.")
         if any(is_ambiguous_negative_item(i) for i in doc.line_items):
             raise ValueError(
                 f"Cannot compare yet. Confirm negative amounts on the {name} as either a credit/discount or a positive charge."

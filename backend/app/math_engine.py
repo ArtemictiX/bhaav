@@ -513,6 +513,15 @@ def audit_math(quote: Quote) -> tuple[list[MathFinding], MathStatus]:
     double_gst_flagged = False
     for (norm_label, rate_key), idxs in seen_taxes.items():
         if len(idxs) > 1 and norm_label not in itemized:
+            bases = {quote.tax_lines[i].taxable_base for i in idxs}
+            if quote.ocr_review and len(bases - {None}) > 1 and not inclusive_rows:
+                findings.append(MathFinding(
+                    code="TAX_INCONCLUSIVE", severity="amber",
+                    message=f"{norm_label} appears on different taxable amounts. "
+                            "Match each charge to its goods or slab before treating it as repeated tax.",
+                ))
+                tax_incomplete = True
+                continue
             double_gst_flagged = True
             findings.append(
                 MathFinding(
@@ -592,8 +601,51 @@ def audit_math(quote: Quote) -> tuple[list[MathFinding], MathStatus]:
                     )
                 )
 
+    if quote.ocr_review:
+        # A printed rate can be per pack or before a scheme discount. Keep the
+        # row link, but don't aggregate a conditional calculation as a loss.
+        reviewed = []
+        for f in findings:
+            if f.code == "ROW_ARITHMETIC_MISMATCH" and quote.ocr_review != "verified":
+                reviewed.append(MathFinding(
+                    code="RATE_BASIS_INCONCLUSIVE", severity="amber", row_ids=f.row_ids,
+                    message=f"Row {row_num_map[f.row_ids[0]]}: quantity × rate gives ₹{f.expected} "
+                            f"and the line shows ₹{f.actual}. Check pack size, units and discounts.",
+                ))
+            elif (f.code in {"SUBTOTAL_MISMATCH", "TAX_RATE_MISMATCH"} and f.delta is not None
+                  and len(items) > 1 and abs(f.delta) <= min(Decimal("0.005") * len(items), Decimal("0.50"))):
+                # Summing rounded lines may differ from rounding their sum. Keep
+                # the observed difference for inspection, never declare it correct.
+                part = "subtotal" if f.tax_index is None else f"tax line {f.tax_index + 1}"
+                reviewed.append(MathFinding(
+                    code="ROUNDING_INCONCLUSIVE", severity="amber", tax_index=f.tax_index,
+                    message=f"The {part} differs by ₹{abs(f.delta)}. Check per-line rounding before disputing it.",
+                ))
+            elif (f.code in {"SUBTOTAL_MISMATCH", "TAX_RATE_MISMATCH", "TOTAL_MISMATCH"}
+                  and (quote.ocr_review == "pending" or has_unreadable or discount_uncertain)):
+                # Keep a specific review trail without quoting a speculative delta.
+                hints = {
+                    "TOTAL_MISMATCH": "Check whether the total is a running balance, a rounded amount or the final amount due.",
+                    "SUBTOTAL_MISMATCH": "The visible rows do not reconcile with the subtotal. Check for other pages, credits and rounding.",
+                    "TAX_RATE_MISMATCH": f"Check tax line {(f.tax_index or 0) + 1} against its own taxable base, slab and rounding.",
+                }
+                reviewed.append(MathFinding(code="SOURCE_INCONCLUSIVE", severity="amber",
+                    tax_index=f.tax_index, message=hints[f.code]))
+            else:
+                reviewed.append(f)
+        findings = reviewed
+        has_red = any(f.severity == "red" for f in findings)
+        if quote.ocr_review == "pending":
+            findings.insert(0, MathFinding(
+                code="DOCUMENT_INCONCLUSIVE", severity="amber",
+                message="Check all pages, overwritten figures, credits and tax amounts. "
+                        "Verify the final payable amount rather than a carried balance.",
+            ))
+            return findings, "inconclusive"
+
     has_unresolved_review = (
-        gross_rows or has_unreadable
+        any(f.code in {"RATE_BASIS_INCONCLUSIVE", "ROUNDING_INCONCLUSIVE"} for f in findings)
+        or gross_rows or has_unreadable
         or bool(ambiguous_neg_ids)
         or bool(negative_tax_idxs)
         or negative_stated_subtotal
@@ -683,7 +735,9 @@ def audit_totals(quote: Quote, findings: list[MathFinding], flags: list[RowFlag]
     return {
         "item_sum": item_sum,
         "credit_total": discount or None,
-        "math_discrepancy_total": math_discrepancy_total,
+        "math_discrepancy_total": None if quote.ocr_review and not red_with_delta and any(
+            f.code.endswith("_INCONCLUSIVE") for f in findings
+        ) else math_discrepancy_total,
         "math_discrepancy_conflict": math_discrepancy_conflict,
         "clarify_exposure_total": sum(
             (
@@ -705,6 +759,10 @@ def build_verdict_text(
     lang: Literal["hi-IN", "en-IN"] = "en-IN",
 ) -> str:
     """Single deterministic verdict sentence shared by UI Verdict Strip and spoken TTS."""
+    if quote.ocr_review == "pending":
+        return ("सभी पन्नों की रकम, छूट और आखिरी कुल मिलाकर देखें। अभी अंतर की पुष्टि नहीं हुई है।"
+                if lang == "hi-IN" else
+                "Check all pages, credits and the final amount in Items. No difference is confirmed yet.")
     totals = audit_totals(quote, math_findings, [])
     red_total: Decimal | None = totals["math_discrepancy_total"]
     separate_checks = red_total is None
@@ -737,6 +795,10 @@ def build_verdict_text(
         parts: list[str] = []
         if math_status == "inconclusive" and any(f.code == "GROSS_ROWS_INCONCLUSIVE" for f in math_findings):
             parts.append("जोड़ कर सहित कुल रकम से मिलता है। पुष्टि करें कि हर मद की रकम में जीएसटी शामिल है।")
+        elif math_status == "inconclusive" and any(f.code == "RATE_BASIS_INCONCLUSIVE" for f in math_findings):
+            parts.append("मात्रा, पैक की दर और छूट की पुष्टि करें।")
+        elif math_status == "inconclusive" and any(f.code == "ROUNDING_INCONCLUSIVE" for f in math_findings):
+            parts.append("हर लाइन की रकम को राउंड करने का तरीका पूछें।")
         elif math_status == "inconclusive":
             parts.append("जोड़ से मिलाने के लिए अलग से कुल रकम नहीं दी गई है।" if no_reference
                          else "कुछ लाइनें अधूरी हैं, इसलिए कुल जोड़ की पुष्टि नहीं हो सकी।")
@@ -779,6 +841,10 @@ def build_verdict_text(
     parts = []
     if math_status == "inconclusive" and any(f.code == "GROSS_ROWS_INCONCLUSIVE" for f in math_findings):
         parts.append("the row amounts match the total with tax. Confirm whether they include GST.")
+    elif math_status == "inconclusive" and any(f.code == "RATE_BASIS_INCONCLUSIVE" for f in math_findings):
+        parts.append("check the quantity, pack rate and discounts before disputing a line amount.")
+    elif math_status == "inconclusive" and any(f.code == "ROUNDING_INCONCLUSIVE" for f in math_findings):
+        parts.append("check how each line was rounded before disputing the difference.")
     elif math_status == "inconclusive":
         parts.append("there is no separate total to check against the items." if no_reference
                      else "some rows are incomplete so totals cannot be verified yet.")

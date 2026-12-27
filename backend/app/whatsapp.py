@@ -38,7 +38,23 @@ def build_whatsapp_composer(
         math_id = f"math:{f.code}"
         if f.row_ids:
             math_id += ":" + ":".join(sorted(f.row_ids))
-        if f.code == "TOTAL_MISMATCH" and f.expected is not None and f.actual is not None:
+        if f.code == "DOCUMENT_INCONCLUSIVE":
+            add(math_id, "Could you send all pages showing credits, taxes and the final amount due?",
+                "कृपया छूट, टैक्स और अंतिम देय राशि सहित सभी पन्ने भेज देंगे?",
+                "Please saare pages bhej denge, credits, tax aur final payable amount ke saath?")
+        elif f.code == "RATE_BASIS_INCONCLUSIVE":
+            add("math:rate-basis", "Are rates per pack or per piece, and which discounts apply?",
+                "दर प्रति पैक है या प्रति नग? कौन सी छूट लगी है?",
+                "Rate per pack hai ya per piece? Kaun se discounts lage hain?")
+        elif f.code == "ROUNDING_INCONCLUSIVE":
+            add("math:rounding", "Could you confirm how each line and tax figure was rounded?",
+                "कृपया पुष्टि करें कि हर लाइन और टैक्स की रकम को कैसे राउंड किया गया है?",
+                "Please confirm kar dijiye ki har line aur tax amount kaise round kiya gaya hai?")
+        elif f.code == "SOURCE_INCONCLUSIVE" and "math:DOCUMENT_INCONCLUSIVE" not in seen:
+            add("math:source", "Could you confirm the printed subtotal, tax breakup and final payable amount?",
+                "कृपया छपा हुआ सबटोटल, टैक्स का विवरण और अंतिम देय राशि की पुष्टि कर दें?",
+                "Please printed subtotal, tax breakup aur final payable amount confirm kar dijiye?")
+        elif f.code == "TOTAL_MISMATCH" and f.expected is not None and f.actual is not None:
             if matching_total:
                 # Only the printed subtotal needs correcting. Do not dispute the matching final total.
                 continue

@@ -46,7 +46,7 @@ EXTRACT_SCHEMA: dict[str, Any] = {
                     "description": {"type": "string", "description": "Line item description or charge name."},
                     "quantity": {"type": "string", "description": "Printed quantity if present, else empty."},
                     "unit": {"type": "string", "description": "Unit such as pcs, sq.ft, hours, or empty."},
-                    "rate": {"type": "string", "description": "Printed unit rate on the same tax basis as amount. Leave blank if only MRP is printed alongside a taxable value."},
+                    "rate": {"type": "string", "description": "Only the printed net unit rate on the same unit, discount and tax basis as amount. Leave blank for MRP, pack versus piece ambiguity, free goods or pre-discount rates."},
                     "amount": {"type": "string", "description": "Printed line taxable value when separately shown, otherwise printed line amount. Empty if unreadable."},
                     "raw_text": {"type": "string", "description": "Short verbatim row text excluding any PII."},
                 },
@@ -67,7 +67,7 @@ EXTRACT_SCHEMA: dict[str, Any] = {
             },
         },
         "discount": {"type": "string", "description": "Printed discount amount if present."},
-        "total": {"type": "string", "description": "Printed grand total or Total Bill Amount, even if item names are missing. Never use Amount Paid or Balance. Do not calculate."},
+        "total": {"type": "string", "description": "Final printed grand total or Total Bill Amount after rounding. Empty on continuation pages without a final total. Never use carry forward, running balances, pre-round figures, Amount Paid or Balance. Do not calculate."},
         "gstin_present": {
             "type": "boolean",
             "description": "True if a 15-char GSTIN is visibly printed on the bill, False if clearly absent. Never output the GSTIN string itself.",
@@ -491,8 +491,10 @@ def run_extract(
         if events is not None:
             events.append(make_event("Document AI", "sarvam-vision", 0, source="cache", pages=verified_pages, mode=settings.extract_mode))
         if isinstance(cached, dict) and "result" in cached:
-            return normalize_extracted_payload(cached["result"], annotations=cached.get("annotations"))
-        return normalize_extracted_payload(cached)
+            quote = normalize_extracted_payload(cached["result"], annotations=cached.get("annotations"))
+        else:
+            quote = normalize_extracted_payload(cached)
+        return quote.model_copy(update={"ocr_review": "pending"})
 
     image_bytes, mime_type = _prepare_extract_image(image_bytes, mime_type)
     client = get_client()
@@ -512,6 +514,7 @@ def run_extract(
                 "patient details, clinical notes, policy and shipment identifiers. "
                 "A cropped Amount column is valid. Preserve each unlabeled charge with an empty description. "
                 "Read Total Bill Amount separately from Amount Paid and Balance. Never infer missing numbers. "
+                "Leave overwritten or crossed-out figures empty. Preserve printed credit signs and paise. "
                 "Set gstin_present as a boolean only. Do NOT extract GSTIN strings, personal names, "
                 "phone numbers, addresses, vehicle numbers, or bank/account numbers."
             ),
@@ -594,4 +597,5 @@ def run_extract(
                 note=f"mode={settings.extract_mode}, status={status_resp.status}",
             )
         )
-    return normalize_extracted_payload(sanitized_result, annotations=sanitized_annotations)
+    quote = normalize_extracted_payload(sanitized_result, annotations=sanitized_annotations)
+    return quote.model_copy(update={"ocr_review": "pending"})

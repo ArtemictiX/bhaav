@@ -29,6 +29,16 @@ def template_questions(
 ) -> list[Question]:
     """Deterministic fallback questions grounded strictly in finding codes."""
     qs: list[Question] = []
+    seen: set[str] = set()
+
+    def add(question: Question) -> None:
+        # Preserve the first source link. Repeated rows must not consume the
+        # remaining slots before distinct tax, rounding or document checks.
+        keys = {" ".join(text.split()).casefold() for text in (question.text_en, question.text_local)}
+        if seen.isdisjoint(keys):
+            seen.update(keys)
+            qs.append(question)
+
     names = {item.id: item.description.strip() for item in quote.line_items}
     settlement = quote.vendor_type == "landlord"
     duplicates: set[str] = set()
@@ -41,10 +51,10 @@ def template_questions(
             name = names.get(f.row_ids[0]) or "this charge"
             en = f"Could you confirm whether the repeated entries for ‘{name}’ cover separate work?"
             hi = f"‘{name}’ की कई प्रविष्टियाँ दिख रही हैं। क्या ये अलग-अलग काम के लिए हैं?"
-            qs.append(Question(row_id=f.row_ids[0], text_en=en,
+            add(Question(row_id=f.row_ids[0], text_en=en,
                                text_local=hi if lang == "hi-IN" else en, lang=lang, source="template"))
         elif f.code == "SUBTOTAL_MISMATCH" and f.expected is not None and f.actual is not None:
-            qs.append(
+            add(
                 Question(
                     row_id=f.row_ids[0] if f.row_ids else None,
                     text_en=(
@@ -66,7 +76,7 @@ def template_questions(
             )
         elif f.code == "ROW_ARITHMETIC_MISMATCH":
             name = names.get(f.row_ids[0]) if f.row_ids else None
-            qs.append(
+            add(
                 Question(
                     row_id=f.row_ids[0] if f.row_ids else None,
                     text_en=f"Could you recheck the quantity and rate for ‘{name or 'this item'}’?",
@@ -77,11 +87,26 @@ def template_questions(
                     source="template",
                 )
             )
+        elif f.code == "RATE_BASIS_INCONCLUSIVE":
+            en = "Are the printed rates per pack or per piece, and which line discounts apply?"
+            hi = "क्या लिखी हुई दर प्रति पैक है या प्रति नग, और कौन सी छूट लागू हुई है?"
+            add(Question(row_id=f.row_ids[0] if f.row_ids else None, text_en=en,
+                               text_local=hi if lang == "hi-IN" else en, lang=lang, source="template"))
+        elif f.code == "ROUNDING_INCONCLUSIVE":
+            en = "Could you confirm how each line and tax figure was rounded?"
+            hi = "कृपया पुष्टि करें कि हर लाइन और टैक्स की रकम को कैसे राउंड किया गया है?"
+            add(Question(row_id=None, text_en=en,
+                               text_local=hi if lang == "hi-IN" else en, lang=lang, source="template"))
+        elif f.code == "SOURCE_INCONCLUSIVE":
+            en = "Could you confirm the printed subtotal, tax breakup, and final payable amount?"
+            hi = "कृपया छपा हुआ सबटोटल, टैक्स का विवरण और अंतिम देय राशि की पुष्टि कर दें?"
+            add(Question(row_id=None, text_en=en,
+                               text_local=hi if lang == "hi-IN" else en, lang=lang, source="template"))
         elif f.code == "POSSIBLE_DOUBLE_GST":
             name = names.get(f.row_ids[0]) if f.row_ids else None
             en = f"Could you confirm GST was counted only once for ‘{name}’?" if name else "Could you check the repeated GST entries?"
             hi = f"क्या ‘{name}’ पर GST सिर्फ एक बार जोड़ा गया है?" if name else "क्या आप GST की दोहराई गई प्रविष्टियाँ जाँच सकते हैं?"
-            qs.append(
+            add(
                 Question(
                     row_id=f.row_ids[0] if f.row_ids else None,
                     text_en=en,
@@ -99,16 +124,16 @@ def template_questions(
             continue
         if rf.label in PROMPTS:
             prompt = PROMPTS[rf.label]
-            qs.append(Question(row_id=rf.row_id, text_en=f"{name} — {prompt.en}",
+            add(Question(row_id=rf.row_id, text_en=f"{name} — {prompt.en}",
                                text_local=f"{name} — {prompt.hi if lang == 'hi-IN' else prompt.en}",
                                lang=lang, source="template"))
         elif settlement:
             en = f"Could you share the itemized receipt for ‘{name}’ and explain the deduction from my deposit?"
             hi = f"‘{name}’ की रसीद और मेरी जमा राशि से इस कटौती का हिसाब साझा कर सकते हैं?"
-            qs.append(Question(row_id=rf.row_id, text_en=en,
+            add(Question(row_id=rf.row_id, text_en=en,
                                text_local=hi if lang == "hi-IN" else en, lang=lang, source="template"))
         elif rf.label == "vague_lump_sum":
-            qs.append(
+            add(
                 Question(
                     row_id=rf.row_id,
                     text_en=f"Could you share a quick breakdown of what's included in ‘{name}’?",
@@ -120,7 +145,7 @@ def template_questions(
                 )
             )
         elif rf.label in {"missing_spec_or_brand", "cannot_judge"}:
-            qs.append(
+            add(
                 Question(
                     row_id=rf.row_id,
                     text_en=f"Which brand, grade, or specification (e.g., OEM vs aftermarket) will be used for ‘{name}’?",
@@ -132,7 +157,7 @@ def template_questions(
                 )
             )
         elif rf.label == "possible_overlap_double_bill":
-            qs.append(
+            add(
                 Question(
                     row_id=rf.row_id,
                     text_en=f"Could you confirm how ‘{name}’ is separate from the general labour charge?",
@@ -151,7 +176,7 @@ def template_questions(
         if len(qs) >= 3:
             break
         if qf.code == "missing_old_part_return":
-            qs.append(
+            add(
                 Question(
                     row_id=None,
                     text_en="Would it be possible to return the replaced old parts once the job is done?",
@@ -163,7 +188,7 @@ def template_questions(
                 )
             )
         elif qf.code == "missing_warranty":
-            qs.append(
+            add(
                 Question(
                     row_id=None,
                     text_en="Could you note down the warranty period on parts and workmanship?",
@@ -188,13 +213,26 @@ def generate_questions(
     events: list[TelemetryEvent] | None = None,
 ) -> list[Question]:
     settings = get_settings()
+    if quote.ocr_review == "pending":
+        en = "Could you send all pages with the final payable amount, discounts and tax breakdown?"
+        hi = "कृपया सभी पन्ने, अंतिम देय राशि, छूट और टैक्स का विवरण भेज देंगे?"
+        return [Question(text_en=en, text_local=hi if lang == "hi-IN" else en, lang=lang)]
     flagged_rows = [
         rf for rf in row_flags if rf.label not in {"clear", "unreadable", "abstain", "check_negative"}
     ]
     if not math_findings and not flagged_rows and not quote_flags:
         return []
 
-    if quote.vendor_type in SECTORS or any(f.code in {"NEGATIVE_AMOUNT_REVIEW", "DISCOUNT_CONFLICT"} for f in math_findings):
+    if quote.vendor_type in SECTORS or any(
+        f.code in {
+            "NEGATIVE_AMOUNT_REVIEW",
+            "DISCOUNT_CONFLICT",
+            "RATE_BASIS_INCONCLUSIVE",
+            "ROUNDING_INCONCLUSIVE",
+            "SOURCE_INCONCLUSIVE",
+        }
+        for f in math_findings
+    ):
         return template_questions(quote, math_findings, row_flags, quote_flags, lang=lang)
     if settings.bhaav_mode == "fixture" or not settings.key_configured:
         qs = template_questions(quote, math_findings, row_flags, quote_flags, lang=lang)
