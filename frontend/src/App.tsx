@@ -1,7 +1,8 @@
-import { BILL_TYPES, SUPPORTED_LANGUAGES, type SpeechLangCode } from './types'
+import { BILL_TYPES, SUPPORTED_LANGUAGES, type SpeechLangCode, type CompareResult } from './types'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { resolveSampleImageUrl, analyzeFile, analyzeSample, confirmDocument, fetchHealth, fetchSamples, reauditQuote, speakVerdictApi } from './api'
 import { Header } from './Notebook'
+import { AskSahaayak } from './components/AskSahaayak'
 import { useSharedBill } from './sharedBill'
 import { go, money, usePage } from './navigation'
 import './notebook.css'
@@ -178,6 +179,8 @@ export default function App() {
   const langRef = useRef<LangCode>(lang)
 
   const isLiveMode = Boolean(health && health.mode === 'live' && health.key_configured)
+  const [pair,setPair] = useState<CompareResult|null>(null)
+  const [proofCount,setProofCount] = useState<number|null>(null)
   const bundledSample = Boolean(activeSampleId && health?.bundled_samples)
   const liveQuote = isLiveMode && !bundledSample
   const hasRecordedSampleAudio = !liveQuote && activeSampleId === 'synthetic_garage' && sampleUnmodified
@@ -726,18 +729,30 @@ export default function App() {
   </main></div>
   return (
     <div className="app-shell">
-      <Header page={page} resume={!!quote}/>
+      <Header page={page} resume={!!quote}>
+        <AskSahaayak key={page+'-'+docSessionId} page={page} hasBill={!!quote && !!audit && inQuote}
+          held={!!(auditStale || pendingSource || reauditing || loadingStage || mathDiscrepancyConflict || unreadableCount || audit?.math_status==='inconclusive')}
+          gap={redMathCount===1 ? audit?.math_discrepancy_total : null}
+          live={isLiveMode && health?.ask_available===true}
+          pair={page==='compare'?pair:null} proofCount={page==='outcomes'?proofCount:null}
+          rows={inQuote?normalizedQuoteState?.normalized.line_items:undefined}
+          showItems={id=>{
+            const ids=id?[id]:focusFinding?.row_ids ?? []
+            handleHighlightRows(ids)
+            return ids[0]
+          }}/>
+      </Header>
       <NotebookTour page={page} resume={shownPair} onExample={() => {
         if (!shownPair) setStartWithVisit(true)
         go('compare')
       }}/>
       <main id="paper" tabIndex={-1}>
-        {shownPair && <div hidden={page!=='compare'}><CompareView key={comparisonVersion} isLiveMode={isLiveMode} universal={health?.universal_bills}
+        {shownPair && <div hidden={page!=='compare'}><CompareView key={comparisonVersion} onComparison={setPair} isLiveMode={isLiveMode} universal={health?.universal_bills}
           startWithVisit={startWithVisit && comparisonVersion === 0}
           suggestEnabled={page==='compare' && health?.token_factory_available === true}
             saved={savedEstimate} onUseSnapshot={setUsingSnapshot}
             current={!auditStale && !activeSampleId && quote?.line_items.length ? quote : undefined}/></div>}
-        {page==='outcomes' && <OutcomeTracker vendorType={sector} practiceNote={practiceNote}/>}
+        {page==='outcomes' && <OutcomeTracker onProof={setProofCount} vendorType={sector} practiceNote={practiceNote}/>}
         <div hidden={!inQuote}>
           {(page==='home' || needsQuote) && <section className={page === 'home' ? 'landing front-page' : 'landing'}>
             <div className="welcome" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)void handleFileSelected(f)}}>

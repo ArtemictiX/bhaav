@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom'
 
 import type { Page } from './navigation'
 
-export function Header({page,resume}:{page:Page;resume:boolean}) {
+export function Header({page,resume,children}:{page:Page;resume:boolean;children?:React.ReactNode}) {
   const [dark, setDark] = useState(()=>{
     if(new URLSearchParams(location.search).get('theme')==='night')return true
     try { return localStorage.getItem('notebook-mode')==='night' } catch { return false }
@@ -39,6 +39,7 @@ export function Header({page,resume}:{page:Page;resume:boolean}) {
       BHAAV <span lang="hi">भाव</span>
     </a>
     <nav aria-label="Workspace">{nav.map(([id,label])=><a key={id} href={'#'+(id==='home'&&resume&&active!=='home'?'review':id)} aria-current={active===id?'page':undefined}>{label}</a>)}</nav>
+    {children}
     <button type="button" className="tone" aria-pressed={dark} aria-label="Dark mode" onClick={toggle}>
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
         {dark?<><circle cx="12" cy="12" r="4"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4M4 4l3 3m10 10 3 3M4 20l3-3M17 7l3-3"/></>:<path d="M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12Z"/>}

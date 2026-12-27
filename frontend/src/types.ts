@@ -54,6 +54,7 @@ export const SUPPORTED_LANGUAGES: LanguageOption[] = [
 ]
 
 export interface HealthResponse {
+  ask_available?: boolean
   status: string
   bundled_samples?: boolean
   call_practice?: boolean

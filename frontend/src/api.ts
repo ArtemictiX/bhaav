@@ -136,6 +136,14 @@ function privatePost<T>(path: string, data: unknown, signal: AbortSignal, timeou
   }, timeoutMs)
 }
 
+export function askIntent(data: {question:string; lang:string; page:string; state:string; previous:string}, signal:AbortSignal) {
+  return privatePost<{topic:string;source:string}>('/api/ask/intent',data,signal)
+}
+
+export function speakGuidance(lang:string,phrase:number,gap:string|null,signal:AbortSignal) {
+  return privatePost<{audio_base64:string|null}>('/api/ask/speak',{lang,phrase,gap},signal)
+}
+
 export async function checkReceipt(invoice: Quote, receipt: Quote, paid: string, signal: AbortSignal) {
   // A deterministic comparison uses the same deadline as /compare, including body reads.
   const data = await privatePost<{ invoice: string; paid: string; reduction: string }>(
@@ -409,7 +417,7 @@ export function practiceCall(quote: Quote, lang: LangCode, replies: string[] | n
 export async function transcribeAudioApi(blob: Blob, signal?: AbortSignal): Promise<TranscribeResponse> {
   const form = new FormData()
   form.append('file', blob, 'rehearsal.webm')
-  return requestJson('/api/rehearse/transcribe', { method: 'POST', body: form, signal }, TIMEOUT_AUDIO_MS)
+  return requestJson('/api/rehearse/transcribe', { method: 'POST', body: form, signal, cache:'no-store', redirect:'error' }, TIMEOUT_AUDIO_MS)
 }
 
 export async function speakVerdictApi(

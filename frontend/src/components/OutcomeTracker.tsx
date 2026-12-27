@@ -21,19 +21,20 @@ interface OutcomeEntry {
 }
 
 interface Props {
+  onProof?: (count:number|null)=>void
   vendorType: VendorType
   practiceNote?: string
 }
 
 const STORAGE_KEY = 'bhaav_confirmed_outcomes_v1'
 
-function loadEntries(): { entries: OutcomeEntry[], raw: string | null, damaged: boolean } {
+function loadEntries(): { entries: OutcomeEntry[], raw: string | null, damaged: boolean, blocked?: boolean } {
   const empty = { entries: [], raw: null, damaged: false }
   let raw: string | null
   try {
     raw = window.localStorage.getItem(STORAGE_KEY)
   } catch {
-    return empty
+    return {...empty,blocked:true}
   }
   if (raw === null) return empty
   try {
@@ -52,7 +53,7 @@ function loadEntries(): { entries: OutcomeEntry[], raw: string | null, damaged: 
   return { ...empty, damaged: true }
 }
 
-export function OutcomeTracker({ vendorType, practiceNote }: Props) {
+export function OutcomeTracker({ onProof, vendorType, practiceNote }: Props) {
   const [category,setCategory]=useState<VendorType>(vendorType)
   const [notice,setNotice] = useState('')
   const [undo,setUndo] = useState<OutcomeEntry|null>(null)
@@ -91,6 +92,10 @@ export function OutcomeTracker({ vendorType, practiceNote }: Props) {
     .filter((e) => e.proof === 'revised_bill' || e.proof === 'written_reply')
     .reduce((acc, e) => acc + toPaise(e.savedAmount), 0n)
   const verifiedCount = entries.filter((e) => e.proof === 'revised_bill' || e.proof === 'written_reply').length
+  useEffect(() => {
+    onProof?.(initial.damaged || initial.blocked || storageError ? null : verifiedCount)
+    return () => onProof?.(null)
+  }, [onProof, initial.blocked, initial.damaged, storageError, verifiedCount])
 
   function exportCsv() {
     if (!entries.length) return

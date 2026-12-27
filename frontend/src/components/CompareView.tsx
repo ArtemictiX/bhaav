@@ -11,6 +11,7 @@ import type { CompareResult, CompareSample, Quote } from '../types'
 import { hasAmbiguousNegativeQuote, validateAndNormalizeQuote } from '../utils/money'
 
 interface Props {
+  onComparison?: (result:CompareResult|null)=>void
   startWithVisit?: boolean
   suggestEnabled?: boolean
   isLiveMode: boolean
@@ -27,7 +28,7 @@ function isPositiveDecimal(val: string | null | undefined): boolean {
   return /[1-9]/.test(cleaned)
 }
 
-export function CompareView({ isLiveMode, suggestEnabled, current, universal, saved, onUseSnapshot, startWithVisit }: Props) {
+export function CompareView({ onComparison, isLiveMode, suggestEnabled, current, universal, saved, onUseSnapshot, startWithVisit }: Props) {
   const [reference, setReference] = useState<SavedEstimate>()
   const [visit, setVisit] = useState(false)
   const [checkedTime, setCheckedTime] = useState<'unknown' | 'late' | 'on-time'>('unknown')
@@ -215,6 +216,11 @@ export function CompareView({ isLiveMode, suggestEnabled, current, universal, sa
   const prefix=side==='estimate'?'est.':'fin.'
   const errors=Object.fromEntries(Object.entries(inputErrors).filter(([k])=>k.startsWith(prefix)).map(([k,v])=>[k.slice(prefix.length),v]))
   const hasLedgerConflict = result?.has_conflict ?? false
+  const checkedPair = loading || checking || error || Object.keys(inputErrors).length ? null : result
+  useEffect(() => {
+    onComparison?.(checkedPair)
+    return () => onComparison?.(null)
+  }, [onComparison, checkedPair])
   const example = samples.find(s => s.id === 'service_visit')
   const originalVisit = visit && !!example && JSON.stringify([estimate, finalBill]) ===
     JSON.stringify([example.estimate, example.final_bill]) && example.final_bill.total_stated === '2000' &&
