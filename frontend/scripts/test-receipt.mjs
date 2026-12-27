@@ -114,10 +114,34 @@ try {
     const payment = form.getByLabel('Full amount paid')
     await payment.fill('1700')
     const button = form.getByRole('button', { name: 'Check receipt' })
+    const endpoint = '**/api/compare/receipt'
+    const outcome = form.locator('.resolution')
+    const alert = form.locator('p[role="alert"]')
+    // Distinguish a missed tap, a server failure and a stalled render without logging bill data.
+    let posts = 0
+    let status
+    const isReceipt = r => r.method() === 'POST' && new URL(r.url()).pathname === '/api/compare/receipt'
+    page.on('request', r => { if (isReceipt(r)) posts++ })
+    page.on('response', r => { if (isReceipt(r.request())) status = r.status() })
+    page.on('requestfailed', r => { if (isReceipt(r)) status = r.failure()?.errorText })
+    async function submitReceipt(label) {
+      const start = Date.now()
+      const before = posts
+      status = 'pending'
+      try {
+        await press(button)
+        await outcome.or(alert).first().waitFor({timeout:hosted ? 40000 : 18000})
+        if (await alert.isVisible()) throw Error(await alert.innerText())
+        assert.match(await outcome.innerText(), /Example — ₹300 lower/)
+        assert.equal(posts - before, 1)
+        assert.equal(status, 200)
+      } finally {
+        console.log(width, tone, label, 'posts', posts - before, 'status', status, 'ms', Date.now() - start)
+      }
+    }
     assert.ok(await button.isDisabled())
     await form.locator('.receipt-confirm input').check()
-    await button.click()
-    await form.getByText('Example — ₹300 lower').waitFor()
+    await submitReceipt('manual')
     await shot('resolution', form.locator('.resolution'))
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     await payment.fill('1699')
@@ -131,8 +155,54 @@ try {
     assert.equal(await payment.inputValue(), '1700')
     assert.ok(await button.isDisabled())
     await form.locator('.receipt-confirm input').check()
-    await button.click()
-    await form.getByText('Example — ₹300 lower').waitFor()
+    await submitReceipt('sample')
+    if (!hosted && tone === 'day' && width !== 320) {
+      for (const [code, json, message] of [
+        [503, {detail:'Test unavailable'}, /Test unavailable/],
+        [200, {}, /Incomplete receipt/],
+        [200, { invoice:'2000.00',paid:'1700.00',reduction:'999.00' }, /does not match/],
+      ]) {
+        await page.route(endpoint, route=>route.fulfill({status:code,json}), {times:1})
+        await press(button)
+        await alert.waitFor()
+        assert.match(await alert.innerText(), message)
+        assert.equal(await outcome.count(), 0)
+        assert.equal(await payment.inputValue(),'1700')
+      }
+      for (const action of ['cancel', 'edit', ...(width === 390 ? ['timeout'] : [])]) {
+        const before = posts
+        const gate = Promise.withResolvers()
+        await page.route(endpoint, async route => {
+          await gate.promise
+          await route.fulfill({json:{invoice:'2000.00',paid:'1700.00',reduction:'300.00'}})
+        }, {times:1})
+        try {
+          const started = page.waitForRequest(isReceipt)
+          await press(button)
+          await started
+          assert.ok(await form.getByRole('button',{name:'Checking…', exact:true}).isDisabled())
+          if (action === 'cancel') {
+            await press(form.getByText('Cancel check'))
+            await form.getByText(/Check cancelled/).waitFor()
+            if (width >= 600) assert.equal(await button.evaluate(el => document.activeElement === el), true)
+          }
+          if (action === 'edit') {
+            await payment.fill('1700.00')
+            assert.ok(await button.isDisabled())
+            await form.locator('.receipt-confirm input').check()
+          }
+          if (action === 'timeout') {
+            await alert.waitFor({timeout:18000})
+            assert.match(await alert.innerText(), /timed out after 15s/)
+          }
+          assert.equal(posts - before, 1)
+          assert.ok(await button.isEnabled())
+        } finally { gate.resolve() }
+        await page.waitForTimeout(100)
+        assert.equal(await outcome.count(),0)
+      }
+      await submitReceipt('retry')
+    }
     await page.getByText('Reset sample', {exact:true}).click()
     await form.getByText('Example — ₹300 lower').waitFor({state:'detached'})
     assert.equal(await page.getByText('Play Sahaayak’s ₹300 example').count(), 0)

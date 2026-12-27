@@ -103,7 +103,7 @@ async function requestJson<T>(
   } catch (err: unknown) {
     if (timedOut) {
       throw new Error(
-        `Request timed out after ${Math.round(timeoutMs / 1000)}s. Check your connection before trying again.`,
+        `Request timed out after ${Math.round(timeoutMs / 1000)}s. The server may still be waking up, or your connection dropped. Wait a moment and try again.`,
       )
     }
     if (externalSignal?.aborted) {
@@ -126,16 +126,26 @@ export async function fetchHealth(signal?: AbortSignal): Promise<HealthResponse>
   return requestJson('/api/health', { signal }, TIMEOUT_STARTUP_MS)
 }
 
-function privatePost<T>(path: string, data: unknown, signal: AbortSignal) {
+function privatePost<T>(path: string, data: unknown, signal: AbortSignal, timeoutMs = TIMEOUT_AUDIO_MS) {
   return requestJson<T>(path, {
     method: 'POST', signal, cache: 'no-store', redirect: 'error',
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
-  }, TIMEOUT_AUDIO_MS)
+  }, timeoutMs)
 }
 
-export function checkReceipt(invoice: Quote, receipt: Quote, paid: string, signal: AbortSignal) {
-  return privatePost<{ invoice: string; paid: string; reduction: string }>(
-    '/api/compare/receipt', { invoice, receipt, paid, same_work: true }, signal)
+export async function checkReceipt(invoice: Quote, receipt: Quote, paid: string, signal: AbortSignal) {
+  // A deterministic comparison uses the same deadline as /compare, including body reads.
+  const data = await privatePost<{ invoice: string; paid: string; reduction: string }>(
+    '/api/compare/receipt', { invoice, receipt, paid, same_work: true }, signal, TIMEOUT_FAST_MS)
+  if (
+    !data ||
+    typeof data !== 'object' ||
+    Array.isArray(data) ||
+    ![data.invoice, data.paid, data.reduction].every(v => typeof v === 'string' && /^\d+\.\d{2}$/.test(v))
+  ) {
+    throw new Error('Incomplete receipt response. Please check again.')
+  }
+  return data
 }
 
 export function suggestMatches(data: { revision: string; estimate_rows: MatchRow[]; final_rows: MatchRow[] }, signal: AbortSignal) {

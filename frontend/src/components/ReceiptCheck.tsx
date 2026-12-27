@@ -67,36 +67,52 @@ function ReceiptForm({ invoice, demo, visit }: { invoice: Quote; demo: boolean; 
   const [confirmed, setConfirmed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [cancelled, setCancelled] = useState(false)
   const [result, setResult] = useState<Awaited<ReturnType<typeof checkReceipt>>>()
   const request = useRef<AbortController | null>(null)
+  const submitBtn = useRef<HTMLButtonElement>(null)
   const reveal = useRef<HTMLDivElement>(null)
+  const failure = useRef<HTMLParagraphElement>(null)
   useEffect(() => {
     if (result) reveal.current?.scrollIntoView({block:'nearest'})
-  }, [result])
+    if (error) failure.current?.scrollIntoView({block:'nearest'})
+  }, [result, error])
   useEffect(() => () => request.current?.abort(), [])
   const bill = validateAndNormalizeQuote(invoice).normalized
   const draft = validateAndNormalizeQuote(receipt)
   const payment = normalizeNumericInput(paid)
   function reset() {
     request.current?.abort()
+    request.current = null
     setBusy(false)
     setConfirmed(false)
+    setCancelled(false)
     setResult(undefined)
     setError('')
   }
   async function check() {
-    if (!confirmed || !payment.value || payment.error || busy) return
+    if (!confirmed || !payment.value || payment.error || busy || request.current || Object.keys(draft.errors).length) return
     const controller = new AbortController()
     request.current = controller
+    setCancelled(false)
+    setResult(undefined)
     setBusy(true)
     setError('')
     try {
       const data = await checkReceipt(bill, draft.normalized, payment.value, controller.signal)
+      const difference = toPaise(data.invoice) - toPaise(data.paid)
+      if (toPaise(data.invoice) !== toPaise(bill.total_stated) || toPaise(data.paid) !== toPaise(payment.value) ||
+        toPaise(data.reduction) !== (difference > 0n ? difference : 0n)) {
+        throw new Error('The response does not match these figures. Please check again.')
+      }
       if (!controller.signal.aborted) setResult(data)
     } catch (err) {
       if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Receipt check failed.')
     } finally {
-      if (!controller.signal.aborted) setBusy(false)
+      if (request.current === controller) {
+        request.current = null
+        if (!controller.signal.aborted) setBusy(false)
+      }
     }
   }
   if (!bill.total_stated || bill.line_items.some(row => !row.quantity && row.item_type !== 'discount') ||
@@ -105,7 +121,7 @@ function ReceiptForm({ invoice, demo, visit }: { invoice: Quote; demo: boolean; 
     <p>{demo && 'Synthetic example. '}Compare the final bill of {money(bill.total_stated)} with the paid receipt.
       Enter quantities, amounts, any tax or discount and the printed total. Check each name against the receipt.</p>
     {visit && bill.total_stated === '2000' && bill.line_items[2]?.description === 'Visit fee' &&
-      <button className="btn" onClick={() => {
+      <button type="button" className="btn" onClick={() => {
         reset()
         setReceipt({ ...bill, document_type: 'receipt', total_stated: '1700', subtotal_stated: '1700',
           line_items: bill.line_items.map((row, i) => i === 2 ? { ...row, amount: '0', rate: '0' } : row) })
@@ -125,10 +141,19 @@ function ReceiptForm({ invoice, demo, visit }: { invoice: Quote; demo: boolean; 
         'I checked the same vendor, completed work, units and full payment against the receipt.'}
     </label>
     <p>Closing clears this check. Figures go to the BHAAV server for arithmetic only. No savings are logged.</p>
-    <button className="btn btn-primary" disabled={!confirmed || !payment.value || !!payment.error ||
+    <button ref={submitBtn} type="button" className="btn btn-primary" disabled={!confirmed || !payment.value || !!payment.error ||
       !!Object.keys(draft.errors).length || busy} onClick={() => void check()}>{busy ? 'Checking…' : 'Check receipt'}</button>
+    {busy && <button type="button" className="text-action" onClick={() => {
+      request.current?.abort()
+      request.current = null
+      setBusy(false)
+      setCancelled(true)
+      window.requestAnimationFrame(() => submitBtn.current?.focus())
+    }}>Cancel check</button>}
+    {cancelled && !busy && !error && !result &&
+      <p role="status">Check cancelled. Your figures are still here.</p>}
     {(payment.error || Object.keys(draft.errors).length > 0 || error) &&
-      <p role="alert">{payment.error || Object.values(draft.errors)[0] || error}</p>}
+      <p ref={failure} role="alert">{payment.error || Object.values(draft.errors)[0] || error}</p>}
     {result && (() => {
       const extraPaise = toPaise(result.paid) - toPaise(result.invoice)
       const extraRupees = extraPaise > 0n

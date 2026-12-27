@@ -43,6 +43,7 @@ for (const [run, ms] of [
   [() => api.analyzeSample('synthetic_garage', 'en-IN'), 240000],
   [() => api.translateDraftApi('Hello', 'ta-IN'), 35000],
   [() => api.compareQuotesApi({}, {}), 15000],
+  [() => api.checkReceipt({}, {}, '1700', new AbortController().signal), 15000],
 ]) {
   const before = requests
   const pending = run()
@@ -62,6 +63,12 @@ globalThis.fetch = async () => new Response('<html>Loading</html>')
 await assert.rejects(api.fetchHealth(), /unexpected response/)
 globalThis.fetch = async () => Response.json({ detail: 'Daily limit reached.' }, { status: 429 })
 await assert.rejects(api.fetchHealth(), /Daily limit reached/)
+globalThis.fetch = async () => Response.json({ invoice: '2000.00', paid: '1700.00' })
+await assert.rejects(api.checkReceipt({}, {}, '1700', new AbortController().signal), /Incomplete receipt/)
+for (const badBody of [[], true, 'ok']) {
+  globalThis.fetch = async () => Response.json(badBody)
+  await assert.rejects(api.checkReceipt({}, {}, '1700', new AbortController().signal), /Incomplete receipt/)
+}
 
 // Negative-amount ambiguity & credit/discount preservation checks on money.ts
 const moneySource = stripTypeScriptTypes(readFileSync('src/utils/money.ts', 'utf8'))
