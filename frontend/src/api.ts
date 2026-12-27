@@ -119,7 +119,7 @@ async function requestJson<T>(
   }
   if (!res.ok) {
     const detail = (body as { detail?: unknown } | null)?.detail
-    throw new Error(formatErrorDetail(detail, `HTTP ${res.status}`))
+    throw Object.assign(new Error(formatErrorDetail(detail, `HTTP ${res.status}`)),{status:res.status})
   }
   if (body == null) throw new Error('The server returned an unexpected response. Check the API address.')
   return body as T

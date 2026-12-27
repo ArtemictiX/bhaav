@@ -35,6 +35,7 @@ export async function recordQuestion(signal:AbortSignal, ready:(stop:()=>void)=>
 }
 
 export async function playAnswer(signal:AbortSignal,lang:string,phrase:number,gap:string|null,answer:string,live:boolean){
+  let failure:unknown
   if(live){
     try {
       const {audio_base64}=await speakGuidance(lang,phrase,gap,signal)
@@ -50,16 +51,16 @@ export async function playAnswer(signal:AbortSignal,lang:string,phrase:number,ga
         })
         return
       }
-    }catch{signal.throwIfAborted()}
+    }catch(err){signal.throwIfAborted();failure=err}
   }
   const code=lang==='hinglish'?'en-IN':lang
   const voice=window.speechSynthesis?.getVoices().find(v=>v.localService && v.lang.replace('_','-').toLowerCase().startsWith(code.slice(0,2)))
-  if(!voice)throw new Error('No installed voice')
+  if(!voice)throw failure ?? new Error('No installed voice')
   await new Promise<void>((resolve,reject)=>{
     const u=new SpeechSynthesisUtterance(answer)
     u.voice=voice;u.lang=voice.lang
     u.onend=()=>resolve()
-    u.onerror=()=>reject(new Error('Device voice failed'))
+    u.onerror=()=>reject(failure ?? new Error('Device voice failed'))
     signal.addEventListener('abort',()=>{window.speechSynthesis.cancel();resolve()},{once:true})
     window.speechSynthesis.speak(u)
   })

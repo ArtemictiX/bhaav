@@ -76,7 +76,7 @@ export function AskSahaayak({page,hasBill,held,gap,live,rows,pair,proofCount,sho
   const finishRecording=useRef<(()=>void)|null>(null)
   const t=copy[lang]
   const [optIn,privacy,offline,cancel,estimate,finalBill,newFee,checking,mic,recording,
-    transcribing,playing,localOnly,noAudio,noMic,tooLong]=labels[lang]
+    transcribing,playing,localOnly,noAudio,noMic,tooLong,voiceLimit]=labels[lang]
   const row=held?undefined:rows?.find(r=>r.id===line && r.readable)
   const difference=!held && gap && /[1-9]/.test(gap)?gap:null
   const comparing=page==='compare' && topic!=='unknown' && topic!=='outcomes'
@@ -107,7 +107,9 @@ export function AskSahaayak({page,hasBill,held,gap,live,rows,pair,proofCount,sho
     const controller=new AbortController()
     task.current=controller;setBusy(label)
     try{await work(controller.signal)}
-    catch{if(!controller.signal.aborted)setNotice(error)}
+    catch(err){
+      if(!controller.signal.aborted)setNotice(err instanceof Error && 'status' in err && err.status===429?voiceLimit:error)
+    }
     finally{if(task.current===controller){task.current=null;finishRecording.current=null;setBusy('')}}
   }
   function record(){

@@ -98,7 +98,7 @@ try{
   })
   await p.addInitScript(()=>{
     window.released=0
-    const stream={getTracks:()=>[{stop:()=>window.released++}]}
+    Object.defineProperty(window,'speechSynthesis',{value:{getVoices:()=>[]}})
     Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:async()=>{
       if(window.deny)throw Error('denied')
       if(window.delay)await new Promise(r=>{window.grant=r})
@@ -140,6 +140,10 @@ try{
   await click('Listen')
   await sheet.getByText(/Audio unavailable/).waitFor()
   assert.equal(speech,1)
+  await p.route('**/api/ask/speak',r=>r.fulfill({status:429,json:{detail:'Daily limit'}}))
+  await click('Listen')
+  await sheet.getByText(/Voice limit reached/).waitFor()
+  assert.match(await sheet.locator('p').innerText(),/taxable/)
   await sheet.locator('form input').fill("Why doesn't the sum of my charges match the printed total?")
   await click('Ask')
   await sheet.locator('p').filter({hasText:'400'}).waitFor()
