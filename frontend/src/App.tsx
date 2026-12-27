@@ -7,6 +7,7 @@ import { go, money, usePage } from './navigation'
 import './notebook.css'
 import { CompareView } from './components/CompareView'
 import { BillReveal } from './components/BillReveal'
+import { NotebookTour } from './components/NotebookTour'
 import { BillWalkthrough } from './components/VisualEvidence'
 import { FamilyVoicePanel } from './components/FamilyVoicePanel'
 import { EditableLineItemTable } from './components/EditableLineItemTable'
@@ -720,6 +721,10 @@ export default function App() {
   return (
     <div className="app-shell">
       <Header page={page} resume={!!quote}/>
+      <NotebookTour page={page} resume={shownPair} onExample={() => {
+        if (!shownPair) setStartWithVisit(true)
+        go('compare')
+      }}/>
       <main id="paper" tabIndex={-1}>
         {shownPair && <div hidden={page!=='compare'}><CompareView key={comparisonVersion} isLiveMode={isLiveMode} universal={health?.universal_bills}
           startWithVisit={startWithVisit && comparisonVersion === 0}

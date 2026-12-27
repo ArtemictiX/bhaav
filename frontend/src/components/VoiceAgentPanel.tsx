@@ -2,12 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { practiceCall, transcribeAudioApi, type CallScript } from '../api'
 import type { LangCode, Quote } from '../types'
 
-interface Props {
-  quote: Quote
+type Props = {
   live: boolean
   onNote?: (text: string) => void
-  visitDemo?: boolean
-}
+} & ({ quote: Quote; visitDemo?: boolean; onReceipt?: never } |
+  { quote?: never; visitDemo: true; live: false; onReceipt: () => void })
 
 function visitScript(hi: boolean): CallScript {
   return {
@@ -35,8 +34,8 @@ export function VoiceAgentPanel(props: Props) {
   const [interactive, setInteractive] = useState(false)
   const [version, restart] = useState(0)
   const ref = useRef<HTMLDialogElement>(null)
-  const desk = props.quote.vendor_type === 'hospital' ? 'billing desk' : 'vendor'
-  const titleId = props.visitDemo ? 'visit-call-heading' : 'call-heading'
+  const desk = props.quote?.vendor_type === 'hospital' ? 'billing desk' : 'vendor'
+  const titleId = props.onReceipt ? 'tour-call-heading' : props.visitDemo ? 'visit-call-heading' : 'call-heading'
   useEffect(() => {
     if (!open) return
     const close = () => ref.current?.close()
@@ -75,7 +74,7 @@ function localVoices(lang: LangCode) {
   return window.speechSynthesis?.getVoices().filter(v => v.localService && v.lang.toLowerCase().startsWith(lang.slice(0, 2))) ?? []
 }
 
-function CallSession({ quote, lang, interactive, live, desk, onNote, visitDemo }: Props & {
+function CallSession({ quote, lang, interactive, live, desk, onNote, visitDemo, onReceipt }: Props & {
   lang: LangCode
   interactive: boolean
   desk: string
@@ -98,7 +97,7 @@ function CallSession({ quote, lang, interactive, live, desk, onNote, visitDemo }
   const hi = lang === 'hi-IN'
   const count = interactive ? (script?.turns.length ?? 0) : visible
   const completed = !!script?.recap && (interactive || finished)
-  const recapId = visitDemo ? 'visit-recap' : 'call-recap'
+  const recapId = onReceipt ? 'tour-recap' : visitDemo ? 'visit-recap' : 'call-recap'
 
   useEffect(() => {
     if (!script) return
@@ -111,7 +110,7 @@ function CallSession({ quote, lang, interactive, live, desk, onNote, visitDemo }
   }, [script, count, completed, declined, error])
 
   useEffect(() => {
-    if (visitDemo) return
+    if (visitDemo || !quote) return
     const controller = new AbortController()
     request.current = controller
     localVoices(lang)
@@ -181,7 +180,7 @@ function CallSession({ quote, lang, interactive, live, desk, onNote, visitDemo }
   }, [script, count, paused, finished, interactive, lang, captions, hi, declined])
 
   async function submit() {
-    if (busy || !draft.trim()) return
+    if (busy || !draft.trim() || !quote) return
     const controller = new AbortController()
     request.current = controller
     const next = [...replies, draft.trim()]
@@ -256,6 +255,7 @@ function CallSession({ quote, lang, interactive, live, desk, onNote, visitDemo }
           <button className="btn btn-primary" onClick={copyRecap}>Copy draft</button>
           {visitDemo && <button className="btn" onClick={e => {
             e.currentTarget.closest('dialog')?.close()
+            if (onReceipt) return onReceipt()
             const panel = document.querySelector<HTMLDetailsElement>('#corrected-receipt')
             if (panel) {
               panel.open = true

@@ -1,0 +1,99 @@
+.tour-dock{position:fixed;right:0;bottom:calc(8vh + env(safe-area-inset-bottom,0px));z-index:21}
+.tour-pocket{padding-left:105px;margin-left:-105px;overflow:clip;pointer-events:none}
+.tour-tab{pointer-events:auto}
+.tour-tab{display:block;position:relative;width:54px;height:98px;background:none;border:none;padding:0;cursor:pointer;touch-action:manipulation}
+.tour-tab svg{position:absolute;left:-15px;top:6px;overflow:visible;transform:rotate(-84deg);filter:drop-shadow(-2px 2px 0 var(--stroke));transition:transform .38s cubic-bezier(.25,1.5,.45,1)}
+.tour-tab:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
+.tour-tab:focus-visible svg{transform:translateX(-21px) rotate(-90deg)}
+@media(hover:hover){
+  .tour-tab:hover svg{transform:translateX(-21px) rotate(-90deg)}
+}
+.letter-flap{visibility:hidden}
+.tour-tab[data-opening=true] svg{transform:translateX(-51px) rotate(-78deg)}
+.tour-tab[data-opening=true] .letter-flap{visibility:visible;transform-origin:46px 29px;animation:fold-out .24s var(--ease-out)}
+.tour-tab[data-opening=true] .letter-seal{visibility:hidden}
+.tour-tab[data-opening=true] .letter-note{transform:translateY(-25px);transition:transform .32s .14s var(--ease-out)}
+.tour-hint{pointer-events:none;position:absolute;right:75px;top:-6px;white-space:nowrap;transform:rotate(-4deg);font:500 14px/1.5 var(--sans);color:var(--ink);background:var(--bg);padding:1px 4px}
+.tour-hint svg{position:absolute;right:-16px;top:21px}
+.tour-dock:has(.tour-tab:hover,.tour-tab:focus-visible) .tour-hint{opacity:0}
+.tour-slot:has(+ .notebook-tour[open]){visibility:hidden}
+body:has(.notebook-tour[open]){overflow:hidden}
+.notebook-tour{margin:auto;width:min(506px,calc(100% - 24px));max-height:calc(100dvh - 24px);max-width:none;padding:clamp(14px,3vw,26px);overflow:auto;overscroll-behavior:contain;background:var(--bg);color:var(--ink);border:2px solid var(--stroke);box-shadow:-4px 4px 0 var(--stroke);font:400 16px/1.5 var(--sans)}
+.notebook-tour::backdrop{background:rgb(12 19 29 / .73)}
+.notebook-tour[open]{animation:unfold-tour .28s var(--ease-out)}
+.tour-instructions small{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
+.tour-instructions b{white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--ink)}
+.tour-instructions h2{font:600 clamp(21px,4vw,26px)/1.2 var(--sans);letter-spacing:-.03em;margin:12px 0 6px}
+.tour-instructions p{margin:0;text-wrap:pretty;font-size:15px}
+.tour-spot{margin:22px 0;padding:16px 14px;position:relative;background:var(--surface);border:1px solid var(--border-strong);outline:3px solid var(--yellow);outline-offset:3px;animation:unfold-tour .22s var(--ease-out)}
+.tour-spot .bill-reveal,.tour-spot .service-copy{margin:0}
+.tour-spot .service-copy textarea{width:100%;min-height:122px}
+.tour-spot>.btn{display:flex;margin:auto;white-space:normal;min-height:46px}
+.tour-spot mark{background:var(--yellow);color:var(--print);padding:1px 4px}
+.tour-nav{display:flex;align-items:center;gap:10px}
+.tour-nav button{min-height:44px}
+.tour-nav .text-action{margin-right:auto}
+.tour-nav .btn{padding:9px 14px}
+@keyframes fold-out{from{transform:scaleY(-1)}to{transform:scaleY(1)}}
+@keyframes unfold-tour{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media(max-width:1360px){
+  .tour-dock{bottom:calc(12px + env(safe-area-inset-bottom,0px))}
+  .tour-dock:is([data-page=review],[data-page=items],[data-page=reply]){bottom:calc(78px + env(safe-area-inset-bottom,0px))}
+  .tour-tab{height:76px;width:44px}
+  .tour-tab svg{width:72px;height:65px;left:-10px}
+  .tour-slot[data-intro=true]{position:relative;height:58px}
+  .tour-slot[data-intro=true] .tour-dock[data-top=true]{position:absolute;right:clamp(-48px,-4vw,-16px);bottom:auto;top:0}
+  .tour-hint{font-size:13px;right:87px;top:15px}
+  .tour-hint svg{right:-33px;top:4px;width:38px}
+  .app-shell:has(input:focus,textarea:focus,select:focus) .tour-dock{visibility:hidden}
+}
+@media(max-width:540px){
+  .tour-slot[data-intro=true] .tour-dock[data-top=true]{right:-14px}
+}
+@media(max-width:420px){
+  .tour-nav{gap:7px}
+  .tour-nav .btn{padding:8px 10px;font-size:14px}
+  .tour-spot{padding:13px 8px}
+  .tour-spot .bill-track{gap:6px;font-size:13px}
+  .tour-spot .bill-key{font-size:12px;gap:4px}
+  .tour-spot .bill-key :is(span,mark){padding:3px 4px}
+  .tour-spot .bill-reveal table{font-size:12px}
+}
+.tour-spot .tour-try{display:block;text-align:left}
+@media(prefers-reduced-motion:no-preference){
+  .tour-spot .bill-track i:last-of-type b:nth-child(3){
+    animation:transfer-fee .85s .28s cubic-bezier(.22,1,.36,1) both
+  }
+  @keyframes transfer-fee{
+    0%{transform:translateY(-34px);opacity:0}
+    24%{transform:translateY(-34px);opacity:1}
+    100%{transform:translateY(0);opacity:1}
+  }
+}
+@media(max-height:485px){
+  .tour-dock{bottom:10px}
+  .notebook-tour{padding-block:10px}
+  .tour-spot{margin-block:13px;padding-block:8px}
+  .tour-instructions h2{font-size:19px;margin:5px 0}
+  .tour-nav{position:sticky;bottom:-10px;background:var(--bg);padding-block:6px}
+}
+@media(max-height:485px) and (min-width:560px){
+  .notebook-tour[open]{display:grid;width:min(810px,calc(100% - 24px));grid-template-columns: 2fr 3fr;
+    gap:8px 22px;align-items:center;padding-inline:16px}
+  .tour-spot{margin:6px 0;padding:8px}
+  .tour-instructions p,.tour-spot .bill-reveal table{font-size:14px}
+  .tour-nav{grid-column:1/-1;padding-block:0}
+  .tour-spot .shift-bars>div,.tour-spot .shift-labels{grid-template-columns:1fr 1fr;gap:4px}
+  .tour-spot .shift-labels span:first-child,.tour-spot .shift-bars span:first-of-type{grid-column:1;text-align:left}
+  .tour-spot .shift-bars strong,.tour-spot .shift-track{grid-column:1/-1}
+  .tour-spot .tour-try{padding:6px 0}
+  .tour-spot .service-copy textarea{height:104px;min-height:0;font-size:14px}
+  .tour-spot .service-copy{margin:0;gap:2px}
+  .tour-spot .shift-bars>div{padding:5px 0}
+  .tour-spot .bill-track{font-size:14px}
+  .tour-spot .bill-key{font-size:13px}
+  .tour-spot .bill-key :is(span,mark){padding-inline:3px}
+}
+@media(prefers-reduced-motion:reduce){
+  .tour-tab:focus-visible svg,.tour-tab:hover svg{transform:rotate(-84deg)}
+}
