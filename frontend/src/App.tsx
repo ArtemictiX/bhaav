@@ -1,6 +1,6 @@
 import { BILL_TYPES, SUPPORTED_LANGUAGES, type SpeechLangCode } from './types'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { resolveSampleImageUrl, analyzeFile, analyzeSample, fetchHealth, fetchSamples, reauditQuote, speakVerdictApi } from './api'
+import { resolveSampleImageUrl, analyzeFile, analyzeSample, confirmDocument, fetchHealth, fetchSamples, reauditQuote, speakVerdictApi } from './api'
 import { Header } from './Notebook'
 import { useSharedBill } from './sharedBill'
 import { go, money, usePage } from './navigation'
@@ -178,9 +178,11 @@ export default function App() {
   const langRef = useRef<LangCode>(lang)
 
   const isLiveMode = Boolean(health && health.mode === 'live' && health.key_configured)
-  const hasRecordedSampleAudio = !isLiveMode && activeSampleId === 'synthetic_garage' && sampleUnmodified
+  const bundledSample = Boolean(activeSampleId && health?.bundled_samples)
+  const liveQuote = isLiveMode && !bundledSample
+  const hasRecordedSampleAudio = !liveQuote && activeSampleId === 'synthetic_garage' && sampleUnmodified
   const effectiveVerdictLang: SpeechLangCode =
-    !isLiveMode && !hasRecordedSampleAudio && !['hi-IN', 'en-IN'].includes(verdictLang)
+    !liveQuote && !hasRecordedSampleAudio && !['hi-IN', 'en-IN'].includes(verdictLang)
       ? 'hi-IN'
       : verdictLang
 
@@ -287,7 +289,7 @@ export default function App() {
       return []
     })
     void Promise.all([healthCheck, sampleCheck]).then(([status, list]) => {
-      if (signal.aborted || status?.mode !== 'fixture' || analyzeSeqRef.current) return
+      if (signal.aborted || (status?.mode !== 'fixture' && !status?.bundled_samples) || analyzeSeqRef.current) return
       const preset = new URLSearchParams(location.search).get('sample')
       const chosen = list.find(s => s.id === 'synthetic_' + preset)
       if (chosen) void handleSelectSample(chosen)
@@ -297,10 +299,14 @@ export default function App() {
 
   async function handleFileSelected(file: File, force = false) {
     if (!health) { setError('Cannot verify the upload mode. Retry the connection first.'); return }
-    if (!isLiveMode && (!['image/jpeg','image/png'].includes(file.type) || file.size > 8388608)) {
-      setError('Choose a PNG or JPEG up to 8 MB for local entry.')
+    if (loadingStage) return
+    if ((!['image/jpeg','image/png'].includes(file.type) && !(isLiveMode && file.type === 'application/pdf')) ||
+        !file.size || file.size > 8388608) {
+      setError(isLiveMode ? 'Choose a JPEG, PNG or PDF up to 8 MB.' : 'Choose a PNG or JPEG up to 8 MB for local entry.')
       return
     }
+    const submission = isLiveMode ? confirmDocument(file, force) : null
+    if (isLiveMode && !submission) return
     analyzeAbortRef.current?.abort()
     auditAbortRef.current?.abort()
     if (debounceRef.current) window.clearTimeout(debounceRef.current)
@@ -324,14 +330,14 @@ export default function App() {
     setTelemetry([])
     setRehearseRowId(null)
 
-    if (!isLiveMode) {
+    if (!submission) {
       handleStartManualEntry(true)
       return
     }
 
     setLoadingStage('Checking legibility (Clef), reading charges (Vision), and running arithmetic checks…')
     try {
-      const res = await analyzeFile(file, langRef.current, force, controller.signal)
+      const res = await analyzeFile(submission, langRef.current, force, controller.signal)
       if (seq !== analyzeSeqRef.current) return
       setAnalysis(res)
       setQuote(res.quote)
@@ -476,7 +482,7 @@ export default function App() {
     const seq = ++voiceSeqRef.current
     setVerdictSpeaking(true)
     try {
-      const res = await speakVerdictApi(normalized, targetLang, controller.signal)
+      const res = await speakVerdictApi(normalized, targetLang, controller.signal, bundledSample)
       if (seq !== voiceSeqRef.current) return
       setVerdictSpeech(res)
       if (res.telemetry.length) {
@@ -952,11 +958,11 @@ export default function App() {
                   <div className="tools">
                     <select className="lang-select" aria-label="Verdict language" value={effectiveVerdictLang} onChange={e=>{invalidateVerdict();setVerdictLang(e.target.value as SpeechLangCode)}}>
                       {SUPPORTED_LANGUAGES.map(l=>{
-                        const disabled = !isLiveMode && !hasRecordedSampleAudio && !['hi-IN','en-IN'].includes(l.code)
+                        const disabled = !liveQuote && !hasRecordedSampleAudio && !['hi-IN','en-IN'].includes(l.code)
                         return <option key={l.code} disabled={disabled} value={l.code}>{l.name}{disabled?' (live only)':''}</option>
                       })}
                     </select>
-                    <button className="btn" disabled={auditStale||verdictSpeaking} onClick={()=>void handleSpeakVerdict(effectiveVerdictLang)}>{verdictSpeaking?'Preparing…':(isLiveMode || hasRecordedSampleAudio)?'Listen':'Read verdict'}</button>
+                    <button className="btn" disabled={auditStale||verdictSpeaking} onClick={()=>void handleSpeakVerdict(effectiveVerdictLang)}>{verdictSpeaking?'Preparing…':(liveQuote || hasRecordedSampleAudio)?'Listen':'Read verdict'}</button>
                   </div>
                   {verdictSpeech && (
                     <div className="verdict-audio-box">
@@ -1147,6 +1153,7 @@ export default function App() {
                   )}
                 </div>
 
+                {liveQuote && <p className="card-sub">Edits automatically send descriptions and amounts to Sarvam for checks. Leave out personal details. Live checks use credits.</p>}
                 <EditableLineItemTable
                   universal={health?.universal_bills}
                   detected={auditStale ? undefined : audit.resolved_sector ?? undefined}
@@ -1190,7 +1197,7 @@ export default function App() {
                     <QuestionsCard
                       key={docSessionId}
                       replySampleId={sampleUnmodified ? activeSampleId : null}
-                      isLiveMode={isLiveMode}
+                      isLiveMode={liveQuote}
                       onTelemetry={evts=>setTelemetry(prev=>[...prev.slice(-8),...evts])}
                       questions={audit.questions}
                       whatsappDrafts={audit.whatsapp_drafts}

@@ -168,6 +168,29 @@ export function RehearsalPanel({
     }
   }, [rowId, rowDesc, rowAmount, flagLabel, vendorType, lang, stale])
 
+  async function hearOpening() {
+    if (!rowId || stale || loading || messages.length !== 1 || !isLiveMode) return
+    const controller = new AbortController()
+    turnRequest.current = controller
+    setLoading(true)
+    setError(null)
+    try {
+      const res = await startRehearsalApi({
+        vendor_type: vendorType, row_id: rowId, row_description: rowDesc,
+        row_amount: rowAmount, flag_label: flagLabel, lang,
+      }, controller.signal, true)
+      if (controller.signal.aborted) return
+      if (res.audio_base64 && res.audio_mime && res.vendor_reply === messages[0].text) {
+        setAudioSrc(`data:${res.audio_mime};base64,${res.audio_base64}`)
+      } else setError('Audio unavailable. You can still practise with the text.')
+      if (res.telemetry.length) onTelemetryRef.current(res.telemetry)
+    } catch (err) {
+      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Audio unavailable.')
+    } finally {
+      if (!controller.signal.aborted) setLoading(false)
+    }
+  }
+
   async function sendTurn(text: string) {
     if (!targetRow || stale || !text.trim() || loading) return
     const cleaned = text.trim()
@@ -307,7 +330,7 @@ export function RehearsalPanel({
           <div className="card-sub">
 
             {isLiveMode
-              ? 'Sarvam Prism steers the vendor response from your tone & specificity.'
+              ? 'Listening or sending a reply uses Sarvam credits. Leave out personal details.'
               : 'Simulated vendor. Listen back locally, then type your answer for feedback.'}
           </div>
         </div>
@@ -346,6 +369,10 @@ export function RehearsalPanel({
             {loading && <div className="card-sub" role="status">{speechStage === 'transcribing' ? 'Transcribing your reply…' : 'Vendor is responding…'}</div>}
           </div>
 
+          {isLiveMode && !audioSrc && messages.length === 1 && (
+            <button type="button" className="text-action" disabled={asking || recording || loading || stale}
+              onClick={() => void hearOpening()}>Hear opening line</button>
+          )}
           {audioSrc && (
             <div style={{ marginBottom: 10 }}>
               <audio controls autoPlay src={audioSrc} style={{ width: '100%', height: 34 }} />

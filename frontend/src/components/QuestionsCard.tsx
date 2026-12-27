@@ -127,7 +127,7 @@ export function QuestionsCard({
       })
       if (res.telemetry.length && onTelemetry) onTelemetry(res.telemetry)
     } catch (err: unknown) {
-      if (err instanceof DOMException && err.name === 'AbortError') return
+      if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return
       setRegionalLang('')
       setTranslateErr(err instanceof Error ? err.message : 'Could not translate. Showing your original draft.')
       setTranslatedDraft(null)
@@ -251,7 +251,7 @@ export function QuestionsCard({
 
           <div className="wa-regional-row">
             <label htmlFor="wa-regional-select" className="card-sub">
-              Regional translation
+              {example ? 'Regional sample reply' : 'Regional translation'}
             </label>
             <select
               id="wa-regional-select"
@@ -270,7 +270,7 @@ export function QuestionsCard({
             {translating && <span className="card-sub">Translating…</span>}
             {example && <span className="card-sub">Sample replies only. Check the wording before sharing. Editing the bill turns them off.</span>}
             {activeRegional && activeRegional.source === 'fixture' && (
-              <span className="card-sub">Live Sarvam Translate converts this draft to {REGIONAL_LANGUAGES.find((l) => l.code === activeRegional.lang)?.name}.</span>
+              <span className="card-sub">Sample text only. No live translation was performed.</span>
             )}
             {activeRegional && activeRegional.source === 'abstain' && (
               <span className="card-sub">Kept verified English draft to protect exact rupee amounts.</span>

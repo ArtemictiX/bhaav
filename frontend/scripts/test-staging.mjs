@@ -120,6 +120,10 @@ globalThis.fetch = async (_, init) => {
   posted = init
   return { ok: true, json: async () => reply }
 }
+await api.startRehearsalApi({}, testSignal)
+assert.equal(JSON.parse(posted.body).generate_audio, false)
+await api.startRehearsalApi({}, testSignal, true)
+assert.equal(JSON.parse(posted.body).generate_audio, true)
 for (const reserve of [undefined, '0.00']) {
   await api.previewBudget({}, '500', [], testSignal, reserve)
   assert.equal('reserve' in JSON.parse(posted.body), false)

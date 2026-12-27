@@ -6,7 +6,7 @@ import { VoiceAgentPanel } from './VoiceAgentPanel'
 import { CopyNote, type SavedEstimate } from './ServicePlan'
 import { money } from '../navigation'
 import { useEffect, useRef, useState } from 'react'
-import { compareQuotesApi, extractFileApi, fetchCompareSamples } from '../api'
+import { compareQuotesApi, confirmDocument, extractFileApi, fetchCompareSamples } from '../api'
 import type { CompareResult, CompareSample, Quote } from '../types'
 import { hasAmbiguousNegativeQuote, validateAndNormalizeQuote } from '../utils/money'
 
@@ -34,8 +34,9 @@ export function CompareView({ isLiveMode, suggestEnabled, current, universal, sa
   const [samples, setSamples] = useState<CompareSample[]>([])
   const [estimate, setEstimate] = useState<Quote | null>(null)
   const [finalBill, setFinalBill] = useState<Quote | null>(null)
-  const [result, setResult] = useState<CompareResult | null>(null)
+  const [lastResult, setResult] = useState<CompareResult | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const result = busy ? null : lastResult
   const [error, setError] = useState<string | null>(null)
   const [inputErrors, setInputErrors] = useState<Record<string, string>>({})
 
@@ -169,14 +170,27 @@ export function CompareView({ isLiveMode, suggestEnabled, current, universal, sa
       )
       return
     }
+    if (busy || loading) return
+    if (!['image/png','image/jpeg','application/pdf'].includes(file.type) || !file.size || file.size > 8388608) {
+      setError('Choose a JPEG, PNG or PDF up to 8 MB.')
+      return
+    }
+    const form = confirmDocument(file)
+    if (!form) return
     compareAbortRef.current?.abort()
+    const controller = new AbortController()
+    compareAbortRef.current = controller
+    const leaveComparison = () => {
+      if (location.hash !== '#compare') controller.abort()
+    }
+    window.addEventListener('hashchange', leaveComparison)
+    const id = ++reqIdRef.current
     setChecking(false)
-    ++reqIdRef.current
-    setResult(null)
     setBusy(`Reading the ${which === 'estimate' ? 'estimate' : 'final invoice'}…`)
     setError(null)
     try {
-      const { quote } = await extractFileApi(file)
+      const { quote } = await extractFileApi(form, controller.signal)
+      if (controller.signal.aborted || id !== reqIdRef.current) return
       if (!quote.line_items.length) throw new Error('No items found. Try a clearer document.')
       // First upload starts a new pair. Never compare an upload to a demo document.
       const blank: Quote = { ...quote, ocr_review:null, discount:null, line_items: [], total_stated: null, subtotal_stated: null, tax_lines: [] }
@@ -189,8 +203,10 @@ export function CompareView({ isLiveMode, suggestEnabled, current, universal, sa
       if(editor.current)editor.current.open=true
       await recompute(nextEst, nextFinal, reference, false)
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Could not extract uploaded file')
+      if (!controller.signal.aborted && id === reqIdRef.current)
+        setError(err instanceof Error ? err.message : 'Could not extract uploaded file')
     } finally {
+      window.removeEventListener('hashchange', leaveComparison)
       setBusy(null)
     }
   }

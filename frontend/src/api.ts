@@ -188,29 +188,38 @@ export async function analyzeSample(
   const form = new FormData()
   form.append('sample_id', sampleId)
   form.append('lang', lang)
-  return requestJson('/api/analyze', { method: 'POST', body: form, signal }, TIMEOUT_EXTRACT_MS)
+  return requestJson('/api/analyze', { method: 'POST', body: form, signal, redirect: 'error', cache: 'no-store' }, TIMEOUT_EXTRACT_MS)
+}
+
+// Bind the one-use decision to this form, not a persistent preference or filename.
+export function confirmDocument(file: File, repeat = false): FormData | null {
+  if (!window.confirm([
+    repeat ? 'Resend this document? The previous scan may already have used credits.' : 'Send this document to Sarvam for checking?',
+    'Remove names, contact details, IDs, QR codes and medical details from every page first.',
+    'Select OK only if you have permission to send this redacted document. Live checks use credits.',
+  ].join('\n\n'))) return null
+  const form = new FormData()
+  form.append('file', file, 'document.' + (file.type === 'application/pdf' ? 'pdf' : file.type === 'image/png' ? 'png' : 'jpg'))
+  form.append('confirmation', 'redacted-v1')
+  return form
 }
 
 export async function analyzeFile(
-  file: File,
+  form: FormData,
   lang: LangCode,
   force = false,
   signal?: AbortSignal,
 ): Promise<AnalyzeResponse> {
-  const form = new FormData()
-  form.append('file', file)
   form.append('lang', lang)
   form.append('force', force ? 'true' : 'false')
-  return requestJson('/api/analyze', { method: 'POST', body: form, signal }, TIMEOUT_EXTRACT_MS)
+  return requestJson('/api/analyze', { method: 'POST', body: form, signal, redirect: 'error', cache: 'no-store' }, TIMEOUT_EXTRACT_MS)
 }
 
 export async function extractFileApi(
-  file: File,
+  form: FormData,
   signal?: AbortSignal,
 ): Promise<{ quote: Quote; telemetry: TelemetryEvent[] }> {
-  const form = new FormData()
-  form.append('file', file)
-  return requestJson('/api/extract', { method: 'POST', body: form, signal }, TIMEOUT_EXTRACT_MS)
+  return requestJson('/api/extract', { method: 'POST', body: form, signal, redirect: 'error', cache: 'no-store' }, TIMEOUT_EXTRACT_MS)
 }
 
 export async function reauditQuote(
@@ -341,13 +350,14 @@ export async function startRehearsalApi(
     lang: LangCode
   },
   signal?: AbortSignal,
+  audio = false,
 ): Promise<RehearseTurnResponse> {
   return requestJson(
     '/api/rehearse/start',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...params, generate_audio: true }),
+      body: JSON.stringify({ ...params, generate_audio: audio }),
       signal,
     },
     TIMEOUT_AUDIO_MS,
@@ -406,9 +416,10 @@ export async function speakVerdictApi(
   quote: Quote,
   lang: SpeechLangCode,
   signal?: AbortSignal,
+  sampleOnly = false,
 ): Promise<VerdictSpeakResponse> {
   return requestJson(
-    '/api/verdict/speak',
+    sampleOnly ? '/api/verdict/speak?sample_only=true' : '/api/verdict/speak',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
