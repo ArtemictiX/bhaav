@@ -1,5 +1,17 @@
 # BHAAV staging
 
+## Before enabling public live mode
+
+- Release the backend and frontend together, backend first, while still in fixture mode. Check that health reports `bundled_samples=true`. Verify readiness and the external ledger separately before changing mode. On Render, live mode requires HTTPS origins and an external ledger even if a local ledger path exists.
+- With HTTPS origins required, opening or editing a bundled example uses saved data and local rules. Exact garage verdicts use the bundled recordings. The browser requests `sample_only=true` for these verdicts so an edit cannot fall through to paid speech. Opening Practice requests text only. Playing live speech, sending replies, running other optional live tools and editing your own document can use credits.
+- Ask before sending each document, including resubmissions and Compare. Public live multipart uploads to `/api/preflight`, `/api/extract` and `/api/analyze` require `confirmation=redacted-v1` before provider processing. This field records a client assertion only. The server can receive bytes before rejecting a request. The app replaces filenames but cannot remove identifying pixels or embedded metadata. Use redacted, metadata-free files only.
+- To rehearse offline, use a keyless fixture backend at `127.0.0.1:18754` with both daily limits zero, HTTPS origins required and a valid HTTPS test origin. Build with an empty API base and run `node scripts/test-prelive.mjs` from the frontend with Playwright Core and Chrome available. The test simulates a delayed live health response and intercepts document uploads. No physical-device or live-provider timing can be inferred.
+
+### Evidence still needed
+
+- Only with separate approval, use the Dictate smoke script with `--layer dictate --dictate-lines <own.wav> --i-confirm-own-voice --max-calls 1 --max-paise 59`. Record “Wiring 1700 and visit fee 300” in a mono 16 kHz PCM16 WAV up to 25 seconds. The check strips container metadata and requires both priced lines. A successful transcription alone does not prove item extraction.
+- An optional private judge pilot remains a design only. Isolate the host and credentials. Exchange a single-use expiring invitation by POST for a Secure, HttpOnly session. Permit one confirmed, redacted, single-page Basic scan per session. Before submission, reserve all enabled stages atomically by unique attempt ID under shared daily and lifetime limits. Deny retries, unrelated paid routes and unknown pricing. Keep anonymous reservations briefly and exclude bodies from logs. Test race, replay, restart, expiry, outage and revocation handling before activation.
+
 ## Release evidence
 
 | Product | Implemented path | Fixture behavior | Live evidence | Submitted | Credited |
