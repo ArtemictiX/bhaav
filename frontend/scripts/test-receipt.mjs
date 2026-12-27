@@ -4,20 +4,23 @@ import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'vite'
 const { chromium } = createRequire(import.meta.url)('playwright-core')
-const target = 'http://127.0.0.1:18754'
-assert.equal((await (await fetch(target + '/api/health')).json()).mode, 'fixture')
+const hosted = process.argv.includes('--hosted')
+const target = hosted ? 'https://bhaav-api-m2f3.onrender.com' : 'http://127.0.0.1:18754'
+const health = await (await fetch(target + '/api/health')).json()
+assert.equal(health.mode, 'fixture')
+if (hosted) assert.equal(health.key_configured, false)
 const sample = JSON.parse(readFileSync(new URL('../../backend/fixtures/compare/service_visit.json', import.meta.url)))
 assert.deepEqual([sample.estimate, sample.final_bill].map(q =>
   [q.total_stated, ...q.line_items.map(r => r.amount)]), [['2000','1000','1000'], ['2000','1000','700','300']])
 process.env.VITE_API_BASE_URL = ''
-const server = await createServer({ server: { host: '127.0.0.1', port: 5199, proxy: { '/api': target } } })
-await server.listen()
+const server = hosted ? null : await createServer({ server: { host: '127.0.0.1', port: 5199, proxy: { '/api': target } } })
+await server?.listen()
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
 try {
   for (const width of [1440, 320, 390]) for (const tone of ['day', 'night']) {
     const page = await browser.newPage({ viewport: { width, height: 860 }, hasTouch: width < 600,
       reducedMotion: tone === 'night' ? 'reduce' : 'no-preference' })
-    page.setDefaultTimeout(4500)
+    page.setDefaultTimeout(hosted ? 30000 : 4500)
     const errors = []
     const press = locator => width < 600 ? locator.tap() : locator.click()
     if (width === 320) await page.addInitScript(() => {
@@ -53,7 +56,17 @@ try {
       if (process.env.QA_IMAGES) await locator.screenshot({
         path: process.env.QA_IMAGES + '/' + name + '-' + width + tone + '.png', animations: 'disabled' })
     }
-    await page.goto(server.resolvedUrls.local[0] + '?theme=' + tone)
+    if (hosted) await page.route('**/api/**', route => {
+      const request = route.request()
+      const url = new URL(request.url())
+      if (url.origin !== target || (request.method() === 'POST' &&
+        !['/api/compare','/api/compare/receipt','/api/analyze'].includes(url.pathname))) {
+        errors.push(url.pathname)
+        return route.abort()
+      }
+      return route.continue()
+    })
+    await page.goto((hosted ? 'https://bhaav-staging.vercel.app/' : server.resolvedUrls.local[0]) + '?theme=' + tone)
     await page.locator('.bill-reveal').waitFor()
     await page.waitForFunction(t => document.documentElement.dataset.tone === t, tone)
     await page.locator('.paper-slip button').first().waitFor()
@@ -142,5 +155,5 @@ try {
   }
 } finally {
   await browser.close()
-  await server.close()
+  await server?.close()
 }
