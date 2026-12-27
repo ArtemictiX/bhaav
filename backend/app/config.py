@@ -1,4 +1,5 @@
 from functools import lru_cache
+import os
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
@@ -61,6 +62,9 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_hosted_origins(self) -> "Settings":
+        if self.bhaav_mode == "live" and os.getenv("RENDER") == "true":
+            if not self.require_https_origins or not self.spend_store_url or self.provider_call_ledger is not None:
+                raise ValueError("Render live mode requires HTTPS origins and an external spending ledger.")
         if not self.require_https_origins:
             return self
         if not self.cors_origins_list:

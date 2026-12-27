@@ -34,8 +34,9 @@ from app.sarvam.token_factory import suggest_compare_matches
 from app.sarvam.voice_agent import CallRequest, CallScript, practice_call
 from app.sarvam.samvaad import router as samvaad_router, voice_available
 from app.sarvam.preflight import run_preflight
-from app.sarvam.questions import LangCode, generate_questions
+from app.sarvam.questions import LangCode, generate_questions, template_questions
 from app.sarvam.rehearse import (
+    _recorded_garage_verdict,
     speak_verdict,
     start_rehearsal,
     step_rehearsal,
@@ -112,6 +113,12 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
 )
+
+
+def _confirm_public_upload(confirmation: str | None) -> None:
+    settings = get_settings()
+    if settings.require_https_origins and settings.bhaav_mode == "live" and confirmation != "redacted-v1":
+        raise HTTPException(422, "Confirm redaction and Sarvam processing for this document.")
 
 
 async def _read_upload(file: UploadFile) -> tuple[bytes, str, str]:
@@ -212,6 +219,7 @@ def _run_audit_pipeline(
     *,
     lang: LangCode = "hi-IN",
     sample_id: str | None = None,
+    blank_entry: bool = False,
 ) -> AuditResult:
     settings = get_settings()
     events: list[TelemetryEvent] = []
@@ -221,13 +229,13 @@ def _run_audit_pipeline(
     math_findings, math_status = audit_math(quote)
 
     # 2. Structural flags (Prism live; cached fixture decisions otherwise)
-    if quote.ocr_review == "pending":
+    if blank_entry or quote.ocr_review == "pending":
         row_flags, quote_flags = map_decisions_to_flags(quote, math_findings, {})
     elif quote.vendor_type in SECTORS:
         row_flags, quote_flags = map_decisions_to_flags(quote, math_findings, {})
         events.append(make_event("Billing checks", "sector rules", 0, source="template",
                                  note="Local billing checks only. No price or coverage assessment."))
-    elif settings.bhaav_mode == "fixture" or not settings.key_configured:
+    elif (sample_id and settings.require_https_origins) or settings.bhaav_mode == "fixture" or not settings.key_configured:
         fixture_audit_path = (
             settings.samples_dir / sample_id / "audit.json" if sample_id else None
         )
@@ -265,7 +273,11 @@ def _run_audit_pipeline(
     rule_findings = audit_india_rules(quote, row_flags)
 
     # 4. Polite diagnostic questions (105B live; deterministic template fallback)
-    questions = generate_questions(quote, math_findings, row_flags, quote_flags, lang=lang, events=events)
+    if blank_entry or (sample_id and settings.require_https_origins and settings.bhaav_mode == "live"):
+        questions = template_questions(quote, math_findings, row_flags, quote_flags, lang=lang)
+        events.append(make_event("Billing checks", "template questions", 0, source="template"))
+    else:
+        questions = generate_questions(quote, math_findings, row_flags, quote_flags, lang=lang, events=events)
 
     # 5. Deterministic copy-ready WhatsApp counter-messages (EN / HI / Hinglish)
     composer = build_whatsapp_composer(quote, math_findings, rule_findings, row_flags, quote_flags)
@@ -294,6 +306,7 @@ def health() -> dict[str, object]:
         "status": "ok",
         "mode": settings.bhaav_mode,
         "key_configured": settings.key_configured,
+        "bundled_samples": settings.require_https_origins or settings.bhaav_mode == "fixture",
         "call_practice": True,
         "sahaayak": True,
         "universal_bills": True,
@@ -353,9 +366,11 @@ async def preflight_endpoint(
     request: Request,
     file: UploadFile = File(...),
     sample_id: str | None = Form(default=None),
+    confirmation: str | None = Form(default=None),
 ) -> dict[str, object]:
     if sample_id is not None:
         raise HTTPException(status_code=400, detail="Use /api/analyze for bundled samples.")
+    _confirm_public_upload(confirmation)
     data, _filename, mime = await _read_upload(file)
     events: list[TelemetryEvent] = []
     with live_concurrency_guard(request):
@@ -369,9 +384,11 @@ async def extract_endpoint(
     request: Request,
     file: UploadFile = File(...),
     sample_id: str | None = Form(default=None),
+    confirmation: str | None = Form(default=None),
 ) -> dict[str, object]:
     if sample_id is not None:
         raise HTTPException(status_code=400, detail="Use /api/analyze for bundled samples.")
+    _confirm_public_upload(confirmation)
     data, filename, mime = await _read_upload(file)
     events: list[TelemetryEvent] = []
     try:
@@ -392,6 +409,15 @@ def audit_endpoint(
 ) -> AuditResult:
     if sample_id is not None and sample_id not in {s.id for s in _list_sample_metas()}:
         raise HTTPException(status_code=400, detail="Unknown demo sample.")
+    if sample_id and get_settings().require_https_origins:
+        return _run_audit_pipeline(quote, lang=lang, sample_id=sample_id)
+    # Manual entry creates an initial blank row before the user types anything.
+    if (not sample_id and get_settings().require_https_origins and len(quote.line_items) == 1
+            and quote.total_stated is None and quote.subtotal_stated is None
+            and not quote.tax_lines and quote.discount is None
+            and not quote.line_items[0].description.strip()
+            and quote.line_items[0].amount is None and quote.line_items[0].rate is None):
+        return _run_audit_pipeline(quote, lang=lang, blank_entry=True)
     with live_concurrency_guard(request):
         check_and_increment_upload(request, action="interaction", op="llm")
         return _run_audit_pipeline(quote, lang=lang, sample_id=sample_id)
@@ -418,6 +444,7 @@ async def analyze_endpoint(
     sample_id: str | None = Form(default=None),
     lang: Literal["hi-IN", "en-IN"] = Form(default="hi-IN"),
     force: bool = Form(default=False),
+    confirmation: str | None = Form(default=None),
 ) -> AnalyzeResponse:
     settings = get_settings()
     events: list[TelemetryEvent] = []
@@ -430,10 +457,21 @@ async def analyze_endpoint(
         img_path = settings.samples_dir / sample_id / "image.png"
         if not img_path.exists():
             raise HTTPException(status_code=404, detail="Sample not found.")
+        if settings.require_https_origins:
+            # Keep public examples useful even if the live provider budget is exhausted.
+            folder = img_path.parent
+            quote = Quote.model_validate_json((folder / "extract.json").read_bytes())
+            preflight = PreflightResult.model_validate_json((folder / "preflight.json").read_bytes())
+            audit = await run_in_threadpool(_run_audit_pipeline, quote, lang=lang, sample_id=sample_id)
+            return AnalyzeResponse(
+                sample_id=sample_id, preflight=preflight, quote=quote, audit=audit,
+                telemetry=[make_event("Document AI", "bundled example", 0, source="fixture"), *audit.telemetry],
+            )
         data = img_path.read_bytes()
         filename = f"{sample_id}.png"
         mime = "image/png"
     elif file is not None:
+        _confirm_public_upload(confirmation)
         data, filename, mime = await _read_upload(file)
     else:
         raise HTTPException(status_code=400, detail="Provide either a file upload or sample_id.")
@@ -613,10 +651,21 @@ def list_compare_samples() -> list[dict[str, Any]]:
 def verdict_speak_endpoint(
     request: Request,
     req: VerdictSpeakRequest,
+    sample_only: bool = False,
 ) -> VerdictSpeakResponse:
     resolved, _ = resolve_sector(req.quote)
     math_findings, math_status = audit_math(resolved)
     rule_findings = audit_india_rules(resolved)
+    if sample_only or get_settings().require_https_origins:
+        recorded = _recorded_garage_verdict(resolved, req.lang, math_findings, math_status, rule_findings)
+        if recorded is not None:
+            return recorded
+    if sample_only:
+        lang = "hi-IN" if req.lang == "hi-IN" else "en-IN"
+        return VerdictSpeakResponse(
+            script=build_verdict_text(resolved, math_findings, math_status, rule_findings, lang=lang),
+            lang=lang, source="abstain", telemetry=[],
+        )
     with live_concurrency_guard(request):
         check_and_increment_upload(
             request, action="interaction", op="tts",
@@ -662,8 +711,10 @@ def practice_call_endpoint(req: CallRequest) -> CallScript:
 
 @app.post("/api/rehearse/start", response_model=RehearseTurnResponse)
 def rehearse_start_endpoint(request: Request, req: RehearseStartRequest) -> RehearseTurnResponse:
+    if not req.generate_audio:
+        return start_rehearsal(req)
     with live_concurrency_guard(request):
-        check_and_increment_upload(request, action="interaction", op="tts" if req.generate_audio else None)
+        check_and_increment_upload(request, action="interaction", op="tts")
         return start_rehearsal(req)
 
 
