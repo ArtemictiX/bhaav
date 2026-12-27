@@ -26,7 +26,7 @@ function localTopic(q:string):Topic{
   if(/gst|tax|टैक्स|कर दर|কর |வரி|పన్ను|કર |ತೆರಿಗೆ|നികുതി|ਟੈਕਸ|କର |जीएसटी/.test(q))return 'tax'
   const i=/compar|same total|same bill|milao|मिला|तुलना|মেলা|তুলনা|ஒப்பிட|పోల్చ|સરખા|ಹೋಲಿ|താരതമ്യ|ਮਿਲਾ|ਮିଳା/.test(q)?3:
             /reply|draft|whatsapp|vendor|jawab|bolu|जवाब|बोल|उत्तर|উত্তর|পাঠা|பதில்|జవాబ|જવાબ|ಉತ್ತರ|മറുപടി|ਜਵਾਬ|ଉତ୍ତର/.test(q)?2:
-            /check|discrep|differ|amount|charge|bill|total|fee|farq|fark|kya|बिल|अंतर|जाँच|तपास|बघ|বিল|দেখ|பில்|சரி|చూడ|బిల|તપાસ|બિલ|ಪರಿಶೀಲ|ಬಿಲ|പരിശോധി|ബിൽ|ਜਾਂਚ|ਬਿੱਲ|ଯାଞ୍ଚ|ବିଲ/.test(q)?0:6
+            /check|discrep|differ|amount|charge|bill|total|fee|farq|fark|kya|बिल|अंतर|जाँच|तपास|बघ|বিল|দেখ|பில்|சரி|చూడ|బిల|તપાસ|બિલ|ಪರಿಶೀಲ|ಬಿಲ|പരിശോധി|ബിൽ|ബില്ല|മൊത്തം|മൊത്തവു|തുക|ਜਾਂਚ|ਬਿੱਲ|ଯାଞ୍ଚ|ବିଲ/.test(q)?0:6
   return topics[i]
 }
 

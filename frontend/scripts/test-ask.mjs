@@ -30,6 +30,13 @@ try{
     const answer=d.locator('p')
     for(const lang of locales){
       await d.locator('select').selectOption(lang)
+      if(lang==='ml-IN'){
+        for(const prompt of ['ബില്ലിലെ മൊത്തവും കൂട്ടിയ തുകയും എന്തുകൊണ്ട് പൊരുത്തപ്പെടുന്നില്ല?', 'ബില്ലിലെ വ്യത്യാസം എന്താണ്?', 'മൊത്തം ശരിയാണോ?']){
+          await d.locator('form input').fill(prompt)
+          await d.locator('form input').press('Enter')
+          assert.match(await answer.innerText(),/₹400/)
+        }
+      }
       assert.match(await answer.innerText(),/400/)
       assert.ok(await d.evaluate(e=>e.scrollWidth<=e.clientWidth && document.documentElement.scrollWidth<=innerWidth),lang)
     }
