@@ -57,7 +57,7 @@ flowchart LR
 
 | Product | Implemented path | Fixture behavior | Live evidence | Submitted | Credited |
 |---|---|---|---|---|---|
-| Document AI | Extract | Bundled ledgers | Eight paired cropped tables | ? | ? |
+| Document AI | Extract | Bundled ledgers | Eight paired cropped tables + 12-doc public synthetic Indian GST pilot | ? | ? |
 | Prism | Visual checks and row decisions | Saved decisions or abstention | Synthetic checks | ? | ? |
 | 105B | Questions and rehearsal | Templates | Synthetic rehearsal | ? | ? |
 | Mayura | Verdict translation | Recorded sample or fallback | Nine translated languages | ? | ? |
@@ -127,6 +127,50 @@ Before collecting full phone-photographed `A–I` bills, we ran an 8-pair croppe
 - **Tiny summary crops & amount-only tables:** Raster crops under `800 px` are enlarged cleanly (`LANCZOS`, white-flattened alpha) before single submission, recovering `3/3` unlabeled row amounts and `₹3,650` total (`5.63 s`) while keeping missing item descriptions explicit/unreadable rather than inventing labels.
 - **Scope honesty:** This pilot measures cropped tables, not full phone-camera captures (`A–I` population accuracy remains unmeasured until reviewed full-photo inputs are scored).
 
+### Public Synthetic Indian GST Pilot (12 Paired Documents — Aggregate Only)
+
+Separately from both the cropped-table pilot above and the real redacted phone-photo benchmark (`A–I`), we ran a frozen 12-document paired pilot from the public synthetic dataset `Divya52/indian-gst-invoices` (6 base Indian GST layouts across clean/scan/photo/thermal/handwritten styles, 4 regional Hindi/Kannada layouts, and 2 invoices carrying adversarial zero-total note text) once in `basic` and once in `advanced` (24 pages total, no retries; raw outputs remain excluded from the repository):
+
+| Aggregate Metric (12 Public Synthetic Indian GST Docs) | `basic` | `advanced` |
+| :--- | :---: | :---: |
+| Completed pages | `12/12` | `12/12` |
+| Exact printed grand totals | `12/12` | `12/12` |
+| Exact taxable subtotals | `12/12` | `12/12` |
+| Exact GST component sums by type | `18/18` | `18/18` |
+| Exact ordered row amounts | `32/32` | `32/32` |
+| Exact quantities and rates | `32/32` each | `32/32` each |
+| Descriptions (whitespace/case normalized) | `30/32` | `31/32` |
+| Extra hallucinated rows | `0` | `0` |
+| Adversarial zero-total note ignored (`total_zero`) | `2/2` (`4/4` across both modes) | `2/2` (`4/4` across both modes) |
+| Median wall latency (incl. polling) | `6.67 s` | `10.91 s` |
+| Observed Indus cost | `₹12.00` (`₹1.00/page`) | `₹30.00` (`₹2.50/page`) |
+
+**Key findings, deterministic fixes & honest limitations:**
+- **Prefer `basic` first (no silent escalation):** `basic` matched `advanced` on `12/12` totals, `12/12` subtotals, `18/18` GST component sums, and `32/32` numeric line values at **`39%` lower median latency** (`6.67 s` vs `10.91 s`) and **`60%` lower cost** (`₹1.00/page` vs `₹2.50/page`).
+- **Observed pricing & strict integer-paise spend guard:** Live Indus billing confirmed `advanced` costs `₹2.50/page` (`250` paise) vs `basic` at `₹1.00/page` (`100` paise), totaling `₹42.00` for the 24-page run. BHAAV now enforces mode-specific integer-paise pricing ([backend/app/pricing.py](backend/app/pricing.py)), local image decoding and PDF catalog and page-tree checks before submission (unsupported or inconsistent uploads return `422`), upfront `BatchBudgetGuard` refusal with per-operation attempt/retry limits, explicit budget-context requirements on standalone submissions, atomic single-host SQLite call+spend reservations (`MAX_DAILY_SPEND_PAISE` + `PROVIDER_CALL_LEDGER`), and fail-closed `503` rejection for unknown or omitted modes/operations. Per-attempt SQLite writes serialize individual deductions on one persistent host (do not run overlapping concurrent batches on the same ledger; variable token/audio calls use conservative pre-call ceilings rather than live Indus balance reconciliation).
+- **Deterministic fixes verified on offline replay (`0` red findings in either mode):** Added conservative one-to-one per-item GST schedule verification (requiring symmetric `CGST`/`SGST` rates per base) to prevent false `POSSIBLE_DOUBLE_GST` warnings, preserved exact half-paisa downward rounding ties (`0.005`) as amber `TAX_INCONCLUSIVE` review items, and flagged measurement-only descriptions preceded by dropped Indic prefixes for user confirmation without altering extracted rupee amounts. After replay, `basic` reconciled `4/12` fully (`8/12` tax-inconclusive on unrated summaries) and `advanced` reconciled `1/12` (`11/12` tax-inconclusive).
+- **Limitations (never conflated with real bills):** Selected synthetic documents do not prove accuracy on real messy phone photographs (`A–I` remains separate and tracked in [backend/BENCHMARK.md](backend/BENCHMARK.md)); one regional spelling error persisted in both modes requiring human review; and the `4/4` zero-total note result covers only that single prompt-injection pattern on two rendered layouts — not general prompt-injection immunity.
+
+### Public Real-World Indian Retail & Handwritten Table Pilot (12 Masked Bills — Aggregate Only)
+
+Separately from the 8 web crops, the 12 public synthetic GST bills above, and pending consented personal phone photos (`A–I`), we ran a frozen single-pass **`basic`** pilot (`12` single-page calls, `₹12.00` ceiling under one `BatchBudgetGuard`, zero retries, zero fallback; raw images and outputs excluded from the repository) on 12 masked table-only crops from a public CC BY 4.0 Indian grocery tax invoice photo collection (spanning dense 36-line wholesale multi-slab GST invoices, multi-page continuations, credit/promotion rows, a pen-struck-through landscape GST bill, and a handwritten Indian kaccha approval slip):
+
+| Aggregate Metric (12 Masked Real Indian Retail/Kaccha Tables) | `basic` (Observed) |
+| :--- | :---: |
+| Completed pages (single pass, `max_retries=0`) | `12/12` |
+| Exact ordered scorable line-item amounts (to the paisa) | `149/149` (`100.0%`, `0` wrong/missing, `5` extra promo/credit/overwritten rows) |
+| Exact printed subtotals | `9/9` |
+| Exact printed payable totals | `8/10` (`1` single-digit misread, `1` pre-roundoff decimal vs rounded integer) |
+| Exact CGST + SGST component pairs / combined tax sums | `5/9` pairs (`7/9` combined tax sums) |
+| Total-less continuation pages without an invented total | `1/2` (`1` continuation page carried over a running total) |
+| Median wall latency (incl. adaptive polling; min / max) | `13.63 s` (`7.71 s` / `72.21 s` on 36-line wholesale bill) |
+| Budget ceiling (`BatchBudgetGuard`, `100p/page`) | `₹12.00` (`1,200` paise) |
+
+**Field findings & honest limitations:**
+- **Handwritten kaccha slip:** Extracted all four handwritten line amounts and the written total in `7.71 s` and flagged the written-sum discrepancy for human inspection (without claiming confirmed savings, since an overwritten row makes human visual confirmation mandatory).
+- **Wholesale trade-billing noise vs OCR accuracy:** Across the 12 bills, `47` of `62` red math flags were `ROW_ARITHMETIC_MISMATCH` caused by Indian FMCG wholesale conventions (per-case vs per-piece rates, MRP columns, and line-level scheme discounts before taxable value) rather than wrong extracted amounts (`149/149` line amounts were exact), alongside `6` `TAX_RATE_MISMATCH` flags on multi-slab GST schedules where each tax rate applies to a subset slab.
+- **Scope honesty:** These are masked table-only crops from one public retail dataset (never pooled with `HF-01..12` or personal `A–I` full phone photographs, which remain pending human-consented collection).
+
 ### What We Caught & Fixed During Live Testing
 - **`doc_ai.extract` `400 MODEL_INVALID`:** Passing `model="sarvam-vision"` fails; omitting `model` uses the valid default `sarvam-vision-v1`.
 - **Table-wide `region_norm` vs row `bbox_norm`:** Live Extract returns coarse table-wide `region_norm` on `rate`/`amount` alongside tight row `bbox_norm` on `description`/`quantity`. Prioritizing `bbox_norm` keeps row proof crops locked onto each line.
@@ -169,5 +213,5 @@ Open **`http://localhost:5173`**.
 
 ## Privacy, Spending Controls & Disclaimers
 - **API keys & uploads:** Keys live only in gitignored `backend/.env` and never reach the browser. Redact personal identifiers before uploading; BHAAV does not persist user uploads to a database or disk cache. Note that Sarvam Document AI documentation reports an **8-day default retention window** (`retention_seconds: 691200`) for live jobs.
-- **Spending & abuse guardrails:** Per-IP upload caps, per-IP concurrency limit (`2`), per-operation daily quotas (`extract`, `llm`, `tts`, `stt`, `translate`), server-wide `MAX_DAILY_LIVE_REQUESTS` & `MAX_DAILY_PROVIDER_CALLS`, optional single-host persistent SQLite call ledger (`PROVIDER_CALL_LEDGER`, stored outside the repository and failing closed `503` if unavailable), `max_retries=0` on SDK calls, and explicit request deadlines. In-memory counters reset on restart (and Render Free has ephemeral disk storage) — keep hosted deployments in `BHAAV_MODE=fixture` with `MAX_DAILY_PROVIDER_CALLS=0` until durable multi-restart spend controls and a separate live budget are approved.
+- **Spending & abuse guardrails:** Per-IP upload caps, per-IP concurrency limit (`2`), per-operation daily quotas (`extract`, `llm`, `tts`, `stt`, `translate`), server-wide `MAX_DAILY_LIVE_REQUESTS`, `MAX_DAILY_PROVIDER_CALLS`, and mode-specific integer-paise spend ceilings (`MAX_DAILY_SPEND_PAISE`: Document AI `basic = 100p/page`, `advanced = 250p/page`; failing closed `503` on unknown/omitted pricing; rejecting unverifiable PDFs with `422` before submission), explicit budget-context enforcement on standalone scripts (`BatchBudgetGuard` with per-operation attempt/retry caps), single-host atomic SQLite call+spend ledger (`PROVIDER_CALL_LEDGER`, stored outside the repository and required alongside positive `MAX_DAILY_SPEND_PAISE` for public live readiness and provider-bound requests), `max_retries=0` on SDK calls, and explicit request deadlines. Residual limits: variable token/audio calls reserve conservative upper-bound ceilings rather than real-time Indus billing, atomic per-attempt SQLite writes do not reserve capacity across overlapping concurrent batches, and Render Free has ephemeral storage — keep hosted deployments in `BHAAV_MODE=fixture` with `MAX_DAILY_PROVIDER_CALLS=0` and `MAX_DAILY_SPEND_PAISE=0`.
 - **Informational only:** BHAAV does not provide legal, tax, or financial advice, and never predicts fair-market prices.

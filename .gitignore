@@ -1,6 +1,7 @@
 # Local agent instructions & tooling (keep out of public repo)
 AGENTS.md
 /HANDOFF.md
+/TASKS.md
 /ASTRA_HANDOVER.md
 graphify-out/
 .agents/
