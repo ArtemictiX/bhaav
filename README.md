@@ -7,7 +7,9 @@
 
 [Open the electrician example](https://bhaav-staging.vercel.app/). Materials dropped from ₹1,000 to ₹700 and a ₹300 visit fee appeared. Tap **Ask about ₹300** to practise asking when the fee was agreed. The total changed by ₹0. The fee needs clarification before anyone can claim savings.
 
-[Try the synthetic garage estimate](https://bhaav-staging.vercel.app/?sample=garage#review). The four charges add up to ₹15,600. The printed subtotal is ₹16,000. Open **Items** to check the original lines, then **Reply** to ask the garage about the ₹400 discrepancy. Only record savings if the vendor confirms a reduction.
+[Try the synthetic garage estimate](https://bhaav-staging.vercel.app/?sample=garage#review). Four charges add up to ₹15,600. The printed subtotal is ₹16,000. The ₹400 gap is a question for the garage. Only record savings if the vendor confirms a reduction.
+
+**Try a correction in the garage example.** Choose **Show at counter** and pick a language. The question uses three figures from the checked bill. **Copy question** leaves out the line descriptions and sends nothing. Expand **Check 4 lines**, tap **Misc consumables** and inspect the source. To simulate a revised estimate, change that line from ₹2,400 to ₹2,800. Return to **Review** and the subtotal question disappears. The counter view uses local phrasing in ten Indian languages, English and Hinglish. It requires a single clear subtotal discrepancy.
 
 **Listen in your language.** Open the unchanged garage example, choose a language and press **Listen**. Check that ₹18,880 is the total and ₹400 is the discrepancy. Each link opens a recorded Bulbul verdict. The [transcripts and speaker settings](backend/fixtures/samples/synthetic_garage/verdicts/manifest.json) let reviewers check the wording.
 
