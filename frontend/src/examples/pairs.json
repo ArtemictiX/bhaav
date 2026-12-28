@@ -1,0 +1,330 @@
+[
+  {
+    "sample": {
+      "id": "garage_vs_final",
+      "title": "Garage Job Card vs. Final Invoice (Synthetic)",
+      "description": "Compares a pre-approved car service job card against the final delivery bill, catching an unapproved Engine Flush add-on and a ₹800 Labour jump.",
+      "estimate": {
+        "document_type": "job_card",
+        "vendor_type": "garage",
+        "line_items": [
+          {
+            "id": "e1",
+            "description": "Clutch overhaul",
+            "quantity": "1.00",
+            "rate": "8500.00",
+            "amount": "8500.00",
+            "item_type": "part",
+            "readable": true
+          },
+          {
+            "id": "e2",
+            "description": "Labour",
+            "quantity": "1.00",
+            "rate": "3200.00",
+            "amount": "3200.00",
+            "item_type": "labour",
+            "readable": true
+          },
+          {
+            "id": "e3",
+            "description": "Clutch fitting",
+            "quantity": "1.00",
+            "rate": "1500.00",
+            "amount": "1500.00",
+            "item_type": "labour",
+            "readable": true
+          },
+          {
+            "id": "e4",
+            "description": "Misc consumables",
+            "quantity": null,
+            "rate": null,
+            "amount": "2400.00",
+            "item_type": "fee",
+            "readable": true
+          }
+        ],
+        "subtotal_stated": "15600.00",
+        "tax_lines": [
+          {
+            "label": "GST",
+            "rate_percent": "18.00",
+            "amount": "2808.00"
+          }
+        ],
+        "total_stated": "18408.00",
+        "gstin_present": true
+      },
+      "final_bill": {
+        "document_type": "invoice",
+        "vendor_type": "garage",
+        "line_items": [
+          {
+            "id": "f1",
+            "description": "Clutch overhaul",
+            "quantity": "1.00",
+            "rate": "8500.00",
+            "amount": "8500.00",
+            "item_type": "part",
+            "readable": true
+          },
+          {
+            "id": "f2",
+            "description": "Labour",
+            "quantity": "1.00",
+            "rate": "4000.00",
+            "amount": "4000.00",
+            "item_type": "labour",
+            "readable": true
+          },
+          {
+            "id": "f3",
+            "description": "Clutch fitting",
+            "quantity": "1.00",
+            "rate": "1500.00",
+            "amount": "1500.00",
+            "item_type": "labour",
+            "readable": true
+          },
+          {
+            "id": "f4",
+            "description": "Misc consumables",
+            "quantity": null,
+            "rate": null,
+            "amount": "2800.00",
+            "item_type": "fee",
+            "readable": true
+          },
+          {
+            "id": "f5",
+            "description": "Engine flush & AC disinfectant spray",
+            "quantity": "1.00",
+            "rate": "1450.00",
+            "amount": "1450.00",
+            "item_type": "fee",
+            "readable": true
+          }
+        ],
+        "subtotal_stated": "18250.00",
+        "tax_lines": [
+          {
+            "label": "GST",
+            "rate_percent": "18.00",
+            "amount": "3285.00"
+          }
+        ],
+        "total_stated": "21535.00",
+        "gstin_present": true
+      }
+    },
+    "result": {
+      "review_limit": null,
+      "above_limit": null,
+      "scope_rows": [
+        2,
+        4,
+        5
+      ],
+      "billing_question": "Could you match final bill lines 2, 4, 5 to the original order and share any approval for changes?",
+      "estimate_total": "18408.00",
+      "final_total": "21535.00",
+      "estimate_computed": "18408.00",
+      "final_computed": "21535.00",
+      "has_conflict": false,
+      "total_delta": "3127.00",
+      "total_pct_change": 17.0,
+      "findings": [
+        {
+          "code": "PRICE_CREEP",
+          "severity": "red",
+          "estimate_row_id": "e2",
+          "final_row_id": "f2",
+          "description": "Labour",
+          "estimate_amount": "3200.00",
+          "final_amount": "4000.00",
+          "delta": "800.00",
+          "pct_change": 25.0,
+          "message": "'Labour' changed from ₹3200.00 to ₹4000.00 (₹800.00, 25.0%)."
+        },
+        {
+          "code": "PRICE_CREEP",
+          "severity": "red",
+          "estimate_row_id": "e4",
+          "final_row_id": "f4",
+          "description": "Misc consumables",
+          "estimate_amount": "2400.00",
+          "final_amount": "2800.00",
+          "delta": "400.00",
+          "pct_change": 16.7,
+          "message": "'Misc consumables' changed from ₹2400.00 to ₹2800.00 (₹400.00, 16.7%)."
+        },
+        {
+          "code": "UNAPPROVED_NEW_ITEM",
+          "severity": "amber",
+          "estimate_row_id": null,
+          "final_row_id": "f5",
+          "description": "Engine flush & AC disinfectant spray",
+          "estimate_amount": "0.00",
+          "final_amount": "1450.00",
+          "delta": "1450.00",
+          "pct_change": null,
+          "message": "Unmatched item 'Engine flush & AC disinfectant spray' (₹1450.00) — check for a renamed item or confirm authorization."
+        },
+        {
+          "code": "TOTAL_CREEP",
+          "severity": "red",
+          "estimate_row_id": null,
+          "final_row_id": null,
+          "description": "Grand Total",
+          "estimate_amount": "18408.00",
+          "final_amount": "21535.00",
+          "delta": "3127.00",
+          "pct_change": 17.0,
+          "message": "Final bill (₹21535.00) is ₹3127.00 above the estimate (₹18408.00) (17.0%)."
+        }
+      ],
+      "summary": "Final bill is ₹3127.00 higher than the estimate."
+    }
+  },
+  {
+    "sample": {
+      "id": "service_visit",
+      "title": "Electrician visit (synthetic)",
+      "description": "Materials fell by ₹300. A ₹300 visit fee appeared.",
+      "estimate": {
+        "document_type": "estimate",
+        "vendor_type": "electrician",
+        "line_items": [
+          {
+            "id": "r1",
+            "description": "Switchboard installation",
+            "quantity": "1",
+            "rate": "1000",
+            "amount": "1000",
+            "unit": null,
+            "readable": true,
+            "item_type": "labour",
+            "raw_text": null
+          },
+          {
+            "id": "r2",
+            "description": "Electrical materials",
+            "quantity": "1",
+            "rate": "1000",
+            "amount": "1000",
+            "unit": null,
+            "readable": true,
+            "item_type": "part",
+            "raw_text": null
+          }
+        ],
+        "subtotal_stated": "2000",
+        "total_stated": "2000",
+        "discount": null,
+        "tax_lines": [],
+        "gstin_present": null,
+        "terms": {
+          "warranty": null,
+          "timeline": null,
+          "payment": null,
+          "old_parts": null
+        },
+        "language": "en-IN"
+      },
+      "final_bill": {
+        "document_type": "invoice",
+        "vendor_type": "electrician",
+        "line_items": [
+          {
+            "id": "r1",
+            "description": "Switchboard installation",
+            "quantity": "1",
+            "rate": "1000",
+            "amount": "1000",
+            "unit": null,
+            "readable": true,
+            "item_type": "labour",
+            "raw_text": null
+          },
+          {
+            "id": "r2",
+            "description": "Electrical materials",
+            "quantity": "1",
+            "rate": "700",
+            "amount": "700",
+            "unit": null,
+            "readable": true,
+            "item_type": "part",
+            "raw_text": null
+          },
+          {
+            "id": "r3",
+            "description": "Visit fee",
+            "quantity": "1",
+            "rate": "300",
+            "amount": "300",
+            "unit": null,
+            "readable": true,
+            "item_type": "fee",
+            "raw_text": null
+          }
+        ],
+        "subtotal_stated": "2000",
+        "total_stated": "2000",
+        "discount": null,
+        "tax_lines": [],
+        "gstin_present": null,
+        "terms": {
+          "warranty": null,
+          "timeline": null,
+          "payment": null,
+          "old_parts": null
+        },
+        "language": "en-IN"
+      }
+    },
+    "result": {
+      "review_limit": "2000.00",
+      "above_limit": "0.00",
+      "scope_rows": [
+        3
+      ],
+      "billing_question": "Could you match final bill line 3 to the original order and share any approval for changes?",
+      "estimate_total": "2000.00",
+      "final_total": "2000.00",
+      "estimate_computed": "2000.00",
+      "final_computed": "2000.00",
+      "has_conflict": false,
+      "total_delta": "0.00",
+      "total_pct_change": 0.0,
+      "findings": [
+        {
+          "code": "AMOUNT_DECREASE",
+          "severity": "amber",
+          "estimate_row_id": "r2",
+          "final_row_id": "r2",
+          "description": "Electrical materials",
+          "estimate_amount": "1000.00",
+          "final_amount": "700.00",
+          "delta": "-300.00",
+          "pct_change": -30.0,
+          "message": "'Electrical materials' changed from ₹1000.00 to ₹700.00 (₹-300.00, -30.0%)."
+        },
+        {
+          "code": "UNAPPROVED_NEW_ITEM",
+          "severity": "amber",
+          "estimate_row_id": null,
+          "final_row_id": "r3",
+          "description": "Visit fee",
+          "estimate_amount": "0.00",
+          "final_amount": "300.00",
+          "delta": "300.00",
+          "pct_change": null,
+          "message": "Unmatched item 'Visit fee' (₹300.00) — check for a renamed item or confirm authorization."
+        }
+      ],
+      "summary": "Both totals are ₹2000.00. Review line item changes."
+    }
+  }
+]

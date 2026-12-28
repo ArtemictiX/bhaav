@@ -1,0 +1,352 @@
+{
+  "sample_id": "synthetic_garage",
+  "preflight": {
+    "is_quote_document": 0.98,
+    "is_legible": 0.99,
+    "is_cropped": 0.04,
+    "totals_visible": 0.97,
+    "writing_style": "printed",
+    "writing_style_confidence": 0.99,
+    "proceed_recommended": true,
+    "warnings": [],
+    "source": "fixture",
+    "raw": {}
+  },
+  "quote": {
+    "ocr_review": null,
+    "document_type": "estimate",
+    "vendor_type": "garage",
+    "line_items": [
+      {
+        "id": "r1",
+        "description": "Clutch overhaul",
+        "quantity": "1.00",
+        "unit": "job",
+        "rate": "8500.00",
+        "amount": "8500.00",
+        "item_type": "part",
+        "raw_text": "Clutch overhaul | 1 | 8,500 | 8,500",
+        "readable": true,
+        "confidence": 0.96,
+        "bbox_norm": [
+          0.062,
+          0.274,
+          0.938,
+          0.312
+        ]
+      },
+      {
+        "id": "r2",
+        "description": "Labour",
+        "quantity": "1.00",
+        "unit": "job",
+        "rate": "3200.00",
+        "amount": "3200.00",
+        "item_type": "labour",
+        "raw_text": "Labour | 1 | 3,200 | 3,200",
+        "readable": true,
+        "confidence": 0.95,
+        "bbox_norm": [
+          0.062,
+          0.325,
+          0.938,
+          0.363
+        ]
+      },
+      {
+        "id": "r3",
+        "description": "Misc consumables",
+        "quantity": null,
+        "unit": null,
+        "rate": null,
+        "amount": "2400.00",
+        "item_type": "fee",
+        "raw_text": "Misc consumables | - | - | 2,400",
+        "readable": true,
+        "confidence": 0.92,
+        "bbox_norm": [
+          0.062,
+          0.375,
+          0.938,
+          0.414
+        ]
+      },
+      {
+        "id": "r4",
+        "description": "Clutch fitting",
+        "quantity": "1.00",
+        "unit": "job",
+        "rate": "1500.00",
+        "amount": "1500.00",
+        "item_type": "labour",
+        "raw_text": "Clutch fitting | 1 | 1,500 | 1,500",
+        "readable": true,
+        "confidence": 0.94,
+        "bbox_norm": [
+          0.062,
+          0.426,
+          0.938,
+          0.465
+        ]
+      }
+    ],
+    "subtotal_stated": "16000.00",
+    "tax_lines": [
+      {
+        "taxable_base": null,
+        "label": "GST",
+        "rate_percent": "18.00",
+        "amount": "2880.00"
+      }
+    ],
+    "discount": null,
+    "total_stated": "18880.00",
+    "gstin_present": false,
+    "gstin_valid": null,
+    "composition_declared": null,
+    "terms": {
+      "warranty": null,
+      "timeline": "to be confirmed",
+      "payment": "Advance 50% required to start work.",
+      "old_parts": null
+    },
+    "language": "en-IN"
+  },
+  "audit": {
+    "resolved_sector": "garage",
+    "sector_reason": null,
+    "item_sum": "15600.00",
+    "credit_total": null,
+    "whatsapp_composer": {
+      "opener": {
+        "en": "Hi, thanks for sharing the estimate. Could you clarify the following?",
+        "hi": "नमस्ते, एस्टीमेट भेजने के लिए धन्यवाद। कृपया ये बातें स्पष्ट कर दें।",
+        "hinglish": "Hi, estimate share karne ke liye thanks. Yeh details clear kar dijiye please."
+      },
+      "points": [
+        {
+          "en": "Subtotal check: listed items add up to ₹15600.00, while subtotal shows ₹16000.00 (difference ₹400.00).",
+          "hi": "सबटोटल की जाँच: आइटम्स का जोड़ ₹15600.00 आता है, जबकि बिल में ₹16000.00 लिखा है (अंतर ₹400.00)।",
+          "hinglish": "Subtotal ek baar recheck kar lijiye — items ka total ₹15600.00 banta hai, par bill mein ₹16000.00 likha hai (₹400.00 ka farq).",
+          "id": "math:SUBTOTAL_MISMATCH"
+        },
+        {
+          "en": "Exact brand / grade / specification for 'Clutch overhaul' (₹8500.00).",
+          "hi": "'Clutch overhaul' (₹8500.00) में इस्तेमाल होने वाला ब्रांड, ग्रेड या माप (स्पेसिफिकेशन)।",
+          "hinglish": "'Clutch overhaul' (₹8500.00) ka exact brand / grade / spec (jaise OEM ya aftermarket) bata dijiye.",
+          "id": "row:r1:cannot_judge"
+        },
+        {
+          "en": "Itemized breakdown for 'Misc consumables' (₹2400.00).",
+          "hi": "'Misc consumables' (₹2400.00) का अलग-अलग विवरण (ब्रेकअप)।",
+          "hinglish": "'Misc consumables' (₹2400.00) mein kya-kya included hai, uska itemized breakup share kar dijiye.",
+          "id": "row:r3:vague_lump_sum"
+        },
+        {
+          "en": "Please explain what 'Clutch fitting' (₹1500.00) covers and how it differs from the other charges.",
+          "hi": "कृपया बताएं कि 'Clutch fitting' (₹1500.00) में क्या शामिल है और यह बाकी शुल्कों से कैसे अलग है।",
+          "hinglish": "'Clutch fitting' (₹1500.00) mein kya included hai aur ye baaki charges se kaise alag hai?",
+          "id": "row:r4:possible_overlap_double_bill"
+        },
+        {
+          "en": "GSTIN and proper GST tax invoice breakup since GST is charged.",
+          "hi": "GST लेने पर मान्य GSTIN और टैक्स इनवॉइस।",
+          "hinglish": "GST add hai toh please valid GSTIN ke saath tax invoice share kijiyega.",
+          "id": "rule:GST_WITHOUT_GSTIN"
+        },
+        {
+          "en": "Written warranty terms on parts and workmanship.",
+          "hi": "पार्ट्स और काम पर लिखित वारंटी की अवधि।",
+          "hinglish": "Parts aur kaam par kitne time ki warranty milegi, woh note kar dijiyega.",
+          "id": "term:missing_warranty"
+        }
+      ],
+      "closer": {
+        "en": "Please send the updated breakdown for review. Thank you!",
+        "hi": "कृपया जाँच के लिए नया विवरण भेज दें। धन्यवाद!",
+        "hinglish": "Please updated breakup share kar dijiye. Thanks!"
+      }
+    },
+    "math_findings": [
+      {
+        "tax_index": null,
+        "code": "SUBTOTAL_MISMATCH",
+        "severity": "red",
+        "row_ids": [],
+        "expected": "15600.00",
+        "actual": "16000.00",
+        "delta": "400.00",
+        "message": "Readable line items sum to ₹15600.00, but stated subtotal is ₹16000.00 (difference of ₹400.00)."
+      }
+    ],
+    "math_status": "issues",
+    "math_discrepancy_total": "400.00",
+    "math_discrepancy_conflict": false,
+    "clarify_exposure_total": "15600.00",
+    "verdict_en": "The stated estimate total is ₹18,880. The arithmetic difference is ₹400. GST is billed without a verified GSTIN. Request a corrected bill listing each charge separately.",
+    "verdict_hi": "इस ₹18,880 के एस्टीमेट में गणना में ₹400 का अंतर मिला है। बिना वैध GSTIN के GST लगा है। आगे बढ़ने से पहले आइटमाइज्ड ब्रेकअप और सही बिल मांग लें।",
+    "rule_findings": [
+      {
+        "code": "GST_WITHOUT_GSTIN",
+        "severity": "amber",
+        "row_ids": [],
+        "title": "GST charged without a visible GSTIN",
+        "message": "This estimate includes GST, but no GSTIN was detected on the document. Registered businesses charging GST must issue a proper tax invoice showing GSTIN and tax breakup.",
+        "citation": "CGST Rules, Rule 46 (Tax Invoice) & Consumer Protection Act, 2019 (Sec. 2(47))",
+        "action": "Ask for a valid GST tax invoice with GSTIN before paying GST, or confirm if this is a rough estimate only."
+      },
+      {
+        "code": "CONSUMER_ITEMIZED_RIGHT",
+        "severity": "grey",
+        "row_ids": [
+          "r3"
+        ],
+        "title": "Right to an itemized breakdown",
+        "message": "‘Misc consumables’ bundle charges without an itemized split. Consumers have the right to know exact pricing, quantities, and individual charges before paying.",
+        "citation": "Consumer Protection Act, 2019 — Sec. 2(9) (Right to be Informed) & Sec. 2(47) (Unfair Trade Practice)",
+        "action": "Politely ask for an itemized breakup of every lump-sum or 'misc consumables' entry."
+      }
+    ],
+    "row_flags": [
+      {
+        "row_id": "r1",
+        "label": "cannot_judge",
+        "severity": "grey",
+        "confidence": 0.78,
+        "evaluable_confidence": 0.41,
+        "probs": {
+          "clear": 0.14,
+          "vague_lump_sum": 0.04,
+          "missing_spec_or_brand": 0.78,
+          "possible_overlap_double_bill": 0.04
+        },
+        "message": "Cannot judge fairly without spec (ask for brand, grade, or unit breakdown).",
+        "source": "fixture"
+      },
+      {
+        "row_id": "r2",
+        "label": "uncertain",
+        "severity": "grey",
+        "confidence": 0.5,
+        "evaluable_confidence": 0.65,
+        "probs": {
+          "clear": 0.3,
+          "vague_lump_sum": 0.1,
+          "missing_spec_or_brand": 0.1,
+          "possible_overlap_double_bill": 0.5
+        },
+        "message": "Uncertain (possible overlap double bill at 50%) — verify manually.",
+        "source": "fixture"
+      },
+      {
+        "row_id": "r3",
+        "label": "vague_lump_sum",
+        "severity": "amber",
+        "confidence": 0.88,
+        "evaluable_confidence": 0.15,
+        "probs": {
+          "clear": 0.04,
+          "vague_lump_sum": 0.88,
+          "missing_spec_or_brand": 0.06,
+          "possible_overlap_double_bill": 0.02
+        },
+        "message": "Flagged as vague lump sum (88%).",
+        "source": "fixture"
+      },
+      {
+        "row_id": "r4",
+        "label": "possible_overlap_double_bill",
+        "severity": "amber",
+        "confidence": 0.79,
+        "evaluable_confidence": 0.72,
+        "probs": {
+          "clear": 0.1,
+          "vague_lump_sum": 0.03,
+          "missing_spec_or_brand": 0.08,
+          "possible_overlap_double_bill": 0.79
+        },
+        "message": "Flagged as possible overlap double bill (79%).",
+        "source": "fixture"
+      }
+    ],
+    "quote_flags": [
+      {
+        "code": "missing_warranty",
+        "label": "Missing warranty",
+        "severity": "amber",
+        "probability": 0.96,
+        "message": "No warranty or workmanship guarantee stated. (96%)",
+        "source": "fixture"
+      },
+      {
+        "code": "missing_timeline",
+        "label": "Missing timeline",
+        "severity": "amber",
+        "probability": 0.82,
+        "message": "No firm delivery or completion timeline stated. (82%)",
+        "source": "fixture"
+      },
+      {
+        "code": "missing_old_part_return",
+        "label": "Old parts return missing",
+        "severity": "amber",
+        "probability": 0.95,
+        "message": "No mention of returning replaced old parts for verification. (95%)",
+        "source": "fixture"
+      }
+    ],
+    "questions": [
+      {
+        "row_id": null,
+        "text_en": "Could you please recheck the subtotal? The listed items add up to ₹15600.00, while the subtotal shown is ₹16000.00.",
+        "text_local": "कृपया सबटोटल एक बार फिर देख लें? आइटम्स का जोड़ ₹15600.00 आता है, जबकि बिल में सबटोटल ₹16000.00 लिखा है।",
+        "lang": "hi-IN",
+        "source": "template"
+      },
+      {
+        "row_id": "r1",
+        "text_en": "Which brand, grade, or specification (e.g., OEM vs aftermarket) will be used for ‘Clutch overhaul’?",
+        "text_local": "इसमें (‘Clutch overhaul’) कौन सा ब्रांड या ग्रेड इस्तेमाल होगा (जैसे ओरिजिनल या आफ्टरमार्केट)?",
+        "lang": "hi-IN",
+        "source": "template"
+      },
+      {
+        "row_id": "r3",
+        "text_en": "Could you share a quick breakdown of what's included in ‘Misc consumables’?",
+        "text_local": "क्या आप बता सकते हैं कि इस आइटम (‘Misc consumables’) में क्या-क्या शामिल है?",
+        "lang": "hi-IN",
+        "source": "template"
+      }
+    ],
+    "whatsapp_drafts": {
+      "en": "Hi, thanks for sharing the estimate. Could you clarify the following?\n\n1. Subtotal check: listed items add up to ₹15600.00, while subtotal shows ₹16000.00 (difference ₹400.00).\n2. Exact brand / grade / specification for 'Clutch overhaul' (₹8500.00).\n3. Itemized breakdown for 'Misc consumables' (₹2400.00).\n4. Please explain what 'Clutch fitting' (₹1500.00) covers and how it differs from the other charges.\n5. GSTIN and proper GST tax invoice breakup since GST is charged.\n6. Written warranty terms on parts and workmanship.\n\nPlease send the updated breakdown for review. Thank you!",
+      "hi": "नमस्ते, एस्टीमेट भेजने के लिए धन्यवाद। कृपया ये बातें स्पष्ट कर दें।\n\n1. सबटोटल की जाँच: आइटम्स का जोड़ ₹15600.00 आता है, जबकि बिल में ₹16000.00 लिखा है (अंतर ₹400.00)।\n2. 'Clutch overhaul' (₹8500.00) में इस्तेमाल होने वाला ब्रांड, ग्रेड या माप (स्पेसिफिकेशन)।\n3. 'Misc consumables' (₹2400.00) का अलग-अलग विवरण (ब्रेकअप)।\n4. कृपया बताएं कि 'Clutch fitting' (₹1500.00) में क्या शामिल है और यह बाकी शुल्कों से कैसे अलग है।\n5. GST लेने पर मान्य GSTIN और टैक्स इनवॉइस।\n6. पार्ट्स और काम पर लिखित वारंटी की अवधि।\n\nकृपया जाँच के लिए नया विवरण भेज दें। धन्यवाद!",
+      "hinglish": "Hi, estimate share karne ke liye thanks. Yeh details clear kar dijiye please.\n\n1. Subtotal ek baar recheck kar lijiye — items ka total ₹15600.00 banta hai, par bill mein ₹16000.00 likha hai (₹400.00 ka farq).\n2. 'Clutch overhaul' (₹8500.00) ka exact brand / grade / spec (jaise OEM ya aftermarket) bata dijiye.\n3. 'Misc consumables' (₹2400.00) mein kya-kya included hai, uska itemized breakup share kar dijiye.\n4. 'Clutch fitting' (₹1500.00) mein kya included hai aur ye baaki charges se kaise alag hai?\n5. GST add hai toh please valid GSTIN ke saath tax invoice share kijiyega.\n6. Parts aur kaam par kitne time ki warranty milegi, woh note kar dijiyega.\n\nPlease updated breakup share kar dijiye. Thanks!"
+    },
+    "telemetry": [
+      {
+        "product": "Sarvam Prism",
+        "model": "sarvam-prism",
+        "ms": 0,
+        "est_cost_inr": 0.0,
+        "source": "fixture",
+        "input_tokens": null,
+        "output_tokens": null,
+        "pages": null,
+        "note": "preloaded sample"
+      },
+      {
+        "product": "Sarvam 105B",
+        "model": "sarvam-105b",
+        "ms": 0,
+        "est_cost_inr": 0.0,
+        "source": "template",
+        "input_tokens": null,
+        "output_tokens": null,
+        "pages": null,
+        "note": "fixture/no-key template"
+      }
+    ]
+  },
+  "telemetry": []
+}

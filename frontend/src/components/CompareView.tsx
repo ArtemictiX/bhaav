@@ -4,11 +4,15 @@ import { ReceiptCheck, LineEvidence } from './ReceiptCheck'
 import { ChangeMap } from './VisualEvidence'
 import { VoiceAgentPanel } from './VoiceAgentPanel'
 import { CopyNote, type SavedEstimate } from './ServicePlan'
+import pairs from '../examples/pairs.json'
 import { money } from '../navigation'
 import { useEffect, useRef, useState } from 'react'
-import { compareQuotesApi, confirmDocument, extractFileApi, fetchCompareSamples } from '../api'
+import { compareQuotesApi, confirmDocument, extractFileApi } from '../api'
 import type { CompareResult, CompareSample, Quote } from '../types'
 import { hasAmbiguousNegativeQuote, validateAndNormalizeQuote } from '../utils/money'
+
+const examples = pairs as {sample: CompareSample, result: CompareResult}[]
+const samples = examples.map(pair=>pair.sample)
 
 interface Props {
   onComparison?: (result:CompareResult|null)=>void
@@ -30,12 +34,12 @@ function isPositiveDecimal(val: string | null | undefined): boolean {
 
 export function CompareView({ onComparison, isLiveMode, suggestEnabled, current, universal, saved, onUseSnapshot, startWithVisit }: Props) {
   const [reference, setReference] = useState<SavedEstimate>()
-  const [visit, setVisit] = useState(false)
+  const initial = examples.find(pair=>pair.sample.id===(startWithVisit?'service_visit':'garage_vs_final')) ?? examples[0]
+  const [visit, setVisit] = useState(initial.sample.id==='service_visit')
   const [checkedTime, setCheckedTime] = useState<'unknown' | 'late' | 'on-time'>('unknown')
-  const [samples, setSamples] = useState<CompareSample[]>([])
-  const [estimate, setEstimate] = useState<Quote | null>(null)
-  const [finalBill, setFinalBill] = useState<Quote | null>(null)
-  const [lastResult, setResult] = useState<CompareResult | null>(null)
+  const [estimate, setEstimate] = useState<Quote | null>(initial.sample.estimate)
+  const [finalBill, setFinalBill] = useState<Quote | null>(initial.sample.final_bill)
+  const [lastResult, setResult] = useState<CompareResult | null>(initial.result)
   const [busy, setBusy] = useState<string | null>(null)
   const result = busy ? null : lastResult
   const [error, setError] = useState<string | null>(null)
@@ -47,8 +51,6 @@ export function CompareView({ onComparison, isLiveMode, suggestEnabled, current,
   const estFileRef = useRef<HTMLInputElement | null>(null)
   const finFileRef = useRef<HTMLInputElement | null>(null)
   const [checking, setChecking] = useState(false)
-  const [loading, setLoading] = useState(true)
-  const [retry, setRetry] = useState(0)
   const reqIdRef = useRef(0)
   const compareAbortRef = useRef<AbortController | null>(null)
 
@@ -57,34 +59,6 @@ export function CompareView({ onComparison, isLiveMode, suggestEnabled, current,
       compareAbortRef.current?.abort()
     }
   }, [])
-
-  useEffect(() => {
-    const controller = new AbortController()
-    fetchCompareSamples(controller.signal)
-      .then((list) => {
-        setSamples(list)
-        if (list.length > 0) {
-          const first = startWithVisit ? list.find(s => s.id === 'service_visit') : list[0]
-          if (!first) throw new Error('Electrician example unavailable. Choose another bill.')
-          const isVisit = first.id === 'service_visit'
-          setVisit(isVisit)
-          setEstimate(first.estimate)
-          setFinalBill(first.final_bill)
-          return compareQuotesApi(first.estimate, first.final_bill, controller.signal, isVisit ? '0' : undefined)
-        }
-        setError("No sample bills available. Retry or upload a pair of bills in live mode.")
-        return null
-      })
-      .then((res) => {
-        if (res && reqIdRef.current === 0) setResult(res)
-      })
-      .catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === 'AbortError') return
-        setError(err instanceof Error ? err.message : 'Failed to load compare sample')
-      })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
-    return () => controller.abort()
-  }, [retry, startWithVisit])
 
   async function recompute(nextEst: Quote, nextFinal: Quote, baseline: SavedEstimate | null = reference ?? null, demo = visit) {
     compareAbortRef.current?.abort()
@@ -161,7 +135,15 @@ export function CompareView({ onComparison, isLiveMode, suggestEnabled, current,
     setCheckedTime('unknown')
     setSide('estimate')
     if (editor.current) editor.current.open = false
-    void recompute(sample.estimate, sample.final_bill, null, isVisit)
+    // Only reset to the complete signed-off pair. Never reuse its result for edits.
+    compareAbortRef.current?.abort()
+    ++reqIdRef.current
+    setInputErrors({})
+    setChecking(false)
+    setError(null)
+    setEstimate(sample.estimate)
+    setFinalBill(sample.final_bill)
+    setResult(examples.find(pair=>pair.sample===sample)?.result ?? null)
   }
 
   async function handleUploadDoc(which: 'estimate' | 'final', file: File) {
@@ -171,7 +153,7 @@ export function CompareView({ onComparison, isLiveMode, suggestEnabled, current,
       )
       return
     }
-    if (busy || loading) return
+    if (busy) return
     if (!['image/png','image/jpeg','application/pdf'].includes(file.type) || !file.size || file.size > 8388608) {
       setError('Choose a JPEG, PNG or PDF up to 8 MB.')
       return
@@ -216,7 +198,7 @@ export function CompareView({ onComparison, isLiveMode, suggestEnabled, current,
   const prefix=side==='estimate'?'est.':'fin.'
   const errors=Object.fromEntries(Object.entries(inputErrors).filter(([k])=>k.startsWith(prefix)).map(([k,v])=>[k.slice(prefix.length),v]))
   const hasLedgerConflict = result?.has_conflict ?? false
-  const checkedPair = loading || checking || error || Object.keys(inputErrors).length ? null : result
+  const checkedPair = checking || error || Object.keys(inputErrors).length ? null : result
   useEffect(() => {
     onComparison?.(checkedPair)
     return () => onComparison?.(null)
@@ -231,21 +213,21 @@ export function CompareView({ onComparison, isLiveMode, suggestEnabled, current,
   return (
     <div>
       <div className="page-title"><h1>Compare bills</h1>
-        {samples[0] && <button className="btn" disabled={!!busy || loading} onClick={()=>showSample(samples[0])}>Reset sample</button>}
+        {samples[0] && <button className="btn" disabled={!!busy} onClick={()=>showSample(samples[0])}>Reset sample</button>}
       </div>
       <p className="context">{visit ? 'Synthetic electrician visit. Compare the work order with the billing desk’s invoice.'
         : reference ? (reference.synthetic ? 'Synthetic estimate. ' : '') + 'Comparing with your saved estimate.'
         : custom?'Your figures. Confirm any extra work with the vendor.':'Synthetic garage example. Check new charges and price changes.'}</p>
       <div className="tools">
-        {saved && !reference && <button className="btn btn-primary" disabled={loading || !!busy} onClick={()=>startPair(saved.quote, saved)}>Use saved estimate ({money(saved.note.baseline)})</button>}
-        <button className={saved ? 'btn' : 'btn btn-primary'} disabled={loading || !!busy} onClick={()=>startPair()}>Enter both bills</button>
-        {example && !visit && <button className="text-action visit-example" disabled={loading || !!busy} onClick={()=>showSample(example)}>Try the electrician example</button>}
-        {current && <button className="btn" disabled={loading || !!busy} onClick={()=>startPair(current)}>Use current quote</button>}
+        {saved && !reference && <button className="btn btn-primary" disabled={!!busy} onClick={()=>startPair(saved.quote, saved)}>Use saved estimate ({money(saved.note.baseline)})</button>}
+        <button className={saved ? 'btn' : 'btn btn-primary'} disabled={!!busy} onClick={()=>startPair()}>Enter both bills</button>
+        {example && !visit && <button className="text-action visit-example" disabled={!!busy} onClick={()=>showSample(example)}>Try the electrician example</button>}
+        {current && <button className="btn" disabled={!!busy} onClick={()=>startPair(current)}>Use current quote</button>}
         {isLiveMode && <>
           <input hidden type="file" ref={estFileRef} accept="image/png,image/jpeg,application/pdf" onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void handleUploadDoc('estimate',file)}}/>
           <input hidden type="file" ref={finFileRef} accept="image/png,image/jpeg,application/pdf" onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void handleUploadDoc('final',file)}}/>
-          <button disabled={loading || !!busy || !!reference} className="btn" onClick={()=>estFileRef.current?.click()}>Upload estimate</button>
-          <button disabled={loading || !!busy || !!reference?.synthetic} className="btn" onClick={()=>finFileRef.current?.click()}>Upload final bill</button>
+          <button disabled={!!busy || !!reference} className="btn" onClick={()=>estFileRef.current?.click()}>Upload estimate</button>
+          <button disabled={!!busy || !!reference?.synthetic} className="btn" onClick={()=>finFileRef.current?.click()}>Upload final bill</button>
         </>}
       </div>
       <details ref={editor} className="notes pair-editor">
@@ -268,19 +250,15 @@ export function CompareView({ onComparison, isLiveMode, suggestEnabled, current,
           Back to comparison
         </button>
       </details>
-      {!result && !busy && !checking && !loading && !error && <p role="status">Complete both documents to see the difference. Enter descriptions, amounts and any tax amounts.</p>}
+      {!result && !busy && !checking && !error && <p role="status">Complete both documents to see the difference. Enter descriptions, amounts and any tax amounts.</p>}
       {checking && !busy && <div role="status" className="banner amber">Checking bill totals…</div>}
-      {(busy || loading) && <div role="status" className="banner amber">{busy || 'Loading the sample comparison…'}</div>}
+      {busy && <div role="status" className="banner amber">{busy}</div>}
       {error && <div className="banner red" role="alert">
           {error}
           {estimate && finalBill && !Object.keys(inputErrors).length && estimate.line_items.length > 0 && finalBill.line_items.length > 0 && (
             <button type="button" className="btn" onClick={() => void recompute(estimate, finalBill)}>Recheck totals</button>
           )}
-          {!estimate && <button type="button" className="btn" onClick={() => {
-            setError(null)
-            setLoading(true)
-            setRetry(n => n + 1)
-          }}>Retry comparison</button>}
+
         </div>}
       {result?.has_conflict && (
         <div className="banner amber" role="alert">
@@ -323,7 +301,7 @@ export function CompareView({ onComparison, isLiveMode, suggestEnabled, current,
       </section>}
 
 
-      {suggestEnabled && result && estimate && finalBill && !busy && !checking && !loading &&
+      {suggestEnabled && result && estimate && finalBill && !busy && !checking &&
         <MatchSuggestions key={JSON.stringify([estimate, finalBill, isLiveMode])}
           estimate={estimate} finalBill={finalBill} live={isLiveMode} />}
       {result && (
@@ -358,7 +336,7 @@ export function CompareView({ onComparison, isLiveMode, suggestEnabled, current,
           </div>
         </div>
       )}
-      {result && !hasLedgerConflict && finalBill && !busy && !checking && !loading &&
+      {result && !hasLedgerConflict && finalBill && !busy && !checking &&
         <ReceiptCheck invoice={finalBill} demo={!custom || !!reference?.synthetic}
           visit={originalVisit} />}
     </div>

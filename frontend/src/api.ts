@@ -2,7 +2,6 @@ import type {
   AnalyzeResponse,
   AuditResult,
   CompareResult,
-  CompareSample,
   HealthResponse,
   MatchRow, MatchResponse, VoicePreview, FamilyAudio,
   LangCode,
@@ -248,10 +247,6 @@ export async function reauditQuote(
     },
     TIMEOUT_AUDIO_MS,
   )
-}
-
-export async function fetchCompareSamples(signal?: AbortSignal): Promise<CompareSample[]> {
-  return requestJson('/api/compare-samples', { signal }, TIMEOUT_STARTUP_MS)
 }
 
 export interface ServiceNote {

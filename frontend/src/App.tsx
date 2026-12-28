@@ -8,6 +8,7 @@ import { go, money, usePage } from './navigation'
 import './notebook.css'
 import { CompareView } from './components/CompareView'
 import { BillReveal } from './components/BillReveal'
+import garageAudit from './examples/garage.json'
 import { NotebookTour } from './components/NotebookTour'
 import { BillWalkthrough } from './components/VisualEvidence'
 import { FamilyVoicePanel } from './components/FamilyVoicePanel'
@@ -35,6 +36,20 @@ import type {
   VerdictSpeakResponse,
 } from './types'
 import { isAmbiguousNegativeItem, validateAndNormalizeQuote } from './utils/money'
+
+const garage: SampleMeta = {
+  id: garageAudit.sample_id, synthetic:true, vendor_type:'garage', title:'Garage estimate',
+  description:'Synthetic garage estimate', image_url:'/examples/garage.png',
+}
+
+async function recordedVerdict(lang: SpeechLangCode, signal: AbortSignal): Promise<VerdictSpeakResponse> {
+  const response = await fetch('/examples/'+lang+'.json', { signal })
+  if (!response.ok) throw new Error('Recording unavailable. Please retry.')
+  const clip: VerdictSpeakResponse = await response.json()
+  if (clip.source !== 'recorded_sample' || clip.lang !== lang || !clip.audio_base64)
+    throw new Error('Recording unavailable in this language.')
+  return clip
+}
 
 const SAMPLE_PRIORITY: Record<string, number> = {
   synthetic_garage: 0,
@@ -127,7 +142,7 @@ export default function App() {
   const {page,shownPair} = usePage()
   const [verdictLang,setVerdictLang]=useState<SpeechLangCode>("hi-IN")
   const [health, setHealth] = useState<HealthResponse | null>(null)
-  const [samples, setSamples] = useState<SampleMeta[]>([])
+  const [samples, setSamples] = useState<SampleMeta[]>([garage])
   const [connectionAttempt, setConnectionAttempt] = useState(0)
   const [connectionError, setConnectionError] = useState<string | null>(null)
   const [activeSampleId, setActiveSampleId] = useState<string | null>(null)
@@ -182,7 +197,7 @@ export default function App() {
   const isLiveMode = Boolean(health && health.mode === 'live' && health.key_configured)
   const [pair,setPair] = useState<CompareResult|null>(null)
   const [proofCount,setProofCount] = useState<number|null>(null)
-  const bundledSample = Boolean(activeSampleId && health?.bundled_samples)
+  const bundledSample = activeSampleId === garage.id || Boolean(activeSampleId && health?.bundled_samples)
   const liveQuote = isLiveMode && !bundledSample
   const hasRecordedSampleAudio = !liveQuote && activeSampleId === 'synthetic_garage' && sampleUnmodified
   const effectiveVerdictLang: SpeechLangCode =
@@ -245,7 +260,8 @@ export default function App() {
       setSampleUnmodified(true)
       setDocSessionId((n) => n + 1)
       setUploadedFile(null)
-      setPreviewSafely(resolveSampleImageUrl(sample.image_url), false)
+      const instant = sample.id === garage.id
+      setPreviewSafely(instant ? garage.image_url : resolveSampleImageUrl(sample.image_url), false)
       setAnalysis(null)
       invalidateVerdict()
       ++auditSeqRef.current
@@ -256,11 +272,12 @@ export default function App() {
       setHighlightedRowIds([])
 
       try {
-        const res = await analyzeSample(sample.id, langRef.current, controller.signal)
+        const res = instant ? structuredClone(garageAudit) as AnalyzeResponse
+          : await analyzeSample(sample.id, langRef.current, controller.signal)
         if (seq !== analyzeSeqRef.current) return
         setAnalysis(res)
         setQuote(res.quote)
-        setTelemetry(res.telemetry)
+        setTelemetry(instant ? res.audit.telemetry : res.telemetry)
 
       } catch (err: unknown) {
         if (seq !== analyzeSeqRef.current || (err instanceof DOMException && err.name === 'AbortError')) return
@@ -276,6 +293,8 @@ export default function App() {
     const controller = new AbortController()
     // Keep connection failures separate from edit errors. Retry only the two reads.
     const { signal } = controller
+    const preset = new URLSearchParams(location.search).get('sample')
+    if (preset === 'garage' && !analyzeSeqRef.current) void handleSelectSample(garage)
     const healthCheck = fetchHealth(signal).then(status => {
       if (!signal.aborted) setHealth(status)
       return status
@@ -286,7 +305,7 @@ export default function App() {
     const sampleCheck = fetchSamples(signal).then(list => {
       const ordered = sortSamples(list)
       if (!ordered.length) throw new Error('Empty sample list')
-      if (!signal.aborted) setSamples(ordered)
+      if (!signal.aborted) setSamples([garage, ...ordered.filter(s=>s.id!==garage.id)])
       return ordered
     }).catch(() => {
       if (!signal.aborted) setConnectionError(previous => previous ?? 'Could not load the samples.')
@@ -294,7 +313,6 @@ export default function App() {
     })
     void Promise.all([healthCheck, sampleCheck]).then(([status, list]) => {
       if (signal.aborted || (status?.mode !== 'fixture' && !status?.bundled_samples) || analyzeSeqRef.current) return
-      const preset = new URLSearchParams(location.search).get('sample')
       const chosen = list.find(s => s.id === 'synthetic_' + preset)
       if (chosen) void handleSelectSample(chosen)
     })
@@ -422,6 +440,7 @@ export default function App() {
     setLang(nextLang)
     langRef.current = nextLang
     if (!quote || auditStale) return
+    if (hasRecordedSampleAudio) return // Both question languages are in the unchanged snapshot.
     const { normalized, errors } = validateAndNormalizeQuote(quote)
     if (Object.keys(errors).length > 0) return
 
@@ -486,7 +505,9 @@ export default function App() {
     const seq = ++voiceSeqRef.current
     setVerdictSpeaking(true)
     try {
-      const res = await speakVerdictApi(normalized, targetLang, controller.signal, bundledSample)
+      const res = hasRecordedSampleAudio
+        ? await recordedVerdict(targetLang, controller.signal)
+        : await speakVerdictApi(normalized, targetLang, controller.signal, bundledSample)
       if (seq !== voiceSeqRef.current) return
       setVerdictSpeech(res)
       if (res.telemetry.length) {
@@ -762,10 +783,10 @@ export default function App() {
           {(page==='home' || needsQuote) && <section className={page === 'home' ? 'landing front-page' : 'landing'}>
             <div className="welcome" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)void handleFileSelected(f)}}>
               <div className="bill-intro">
-                <h1>{page==='practice'?'Choose a quote to practice with.':<>Spot new fees before you <span className="ink-line">pay.</span></>}</h1>
-                {page === 'home' && <p>Compare bills line by line. Practise asking about a charge.</p>}
+                <h1>{page==='practice'?'Choose a quote to practice with.':<>The total didn’t change. <span className="ink-line">The bill did.</span></>}</h1>
+                {page === 'home' && <p>Compare your estimate with the final bill. Spot a new fee and ask who approved it.</p>}
               </div>
-              {page==='home' ? <BillReveal ready={!!health && !loadingStage}
+              {page==='home' ? <BillReveal ready={!loadingStage}
                 onCompare={shownPair ? undefined : () => { setStartWithVisit(true); go('compare') }}/>
                 : <p>Check an INR bill, ask about unclear fees and compare the final charge with your estimate.</p>}
               <div className="bill-entry">
@@ -799,10 +820,10 @@ export default function App() {
                 </div>
                 <button disabled={!health || !!loadingStage} className="text-action" onClick={()=>handleStartManualEntry()}>Enter items manually</button>
                 {quote && <a className="text-action" href="#review">Resume quote</a>}
-                {!health ? !connectionError && <small role="status">Connecting to BHAAV. This can take a minute.</small>
+                {!health ? !connectionError && <small role="status">The electrician and garage examples are ready. Connecting for uploads and edits…</small>
                   : <small>{isLiveMode?'Remove names, QR codes, medical details and shipment IDs before uploading to Sarvam. INR only, up to 8 MB.':'Demo mode. Enter amounts by hand beside a redacted photo. Scanning is off.'}</small>}
                 {connectionError && <div className="banner red" role="alert">
-                  {connectionError}
+                  {connectionError} You can still try the electrician and garage examples.
                   <button className="btn" type="button" onClick={() => {
                     setConnectionError(null)
                     setHealth(null)
@@ -813,7 +834,7 @@ export default function App() {
             </div>
             <div className="paper-slip">
               <h2>{page === 'home' ? 'Synthetic samples' : 'Try a sample'}</h2>
-              {samples.filter(s => !extraSamples.includes(s)).map(s=><button key={s.id} type="button" disabled={!health || !!loadingStage}
+              {samples.filter(s => !extraSamples.includes(s)).map(s=><button key={s.id} type="button" disabled={(!health && s.id!==garage.id) || !!loadingStage}
                 onClick={()=>openSample(s)}>
                 <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
                   <path d={s.vendor_type==='garage'?'M3 17v-5l3-7h12l3 7v5H3Zm0-6h18M5 17v3m14-3v3M6 14h3m6 0h3':s.vendor_type==='landlord'?'M2 11 12 3l10 8M5 9v12h14V9M10 21v-8h4v8':'M3 4h15v6H3zM18 7h3v6h-9v3M10 16h4v6h-4z'}/>
@@ -832,7 +853,6 @@ export default function App() {
                   {BILL_TYPES[s.vendor_type]}
                 </button>)}
               </details>}
-              {!samples.length && <p role="status">{connectionError?'Samples unavailable':'Loading samples…'}</p>}
               <small>All samples are synthetic</small>
             </div>
           </section>}
@@ -1255,7 +1275,9 @@ export default function App() {
               </section>
 
 
-            {page==='review' && <details className="notes"><summary>How the checks ran</summary><TelemetryStrip events={telemetry}/></details>}
+            {page==='review' && <details className="notes"><summary>How the checks ran</summary>
+              {hasRecordedSampleAudio && <p>This example uses a precomputed audit and recorded verdicts. Edits need a new server check.</p>}
+              <TelemetryStrip events={telemetry}/></details>}
             {(['review','items','reply'] as const).includes(page as 'review' | 'items' | 'reply') && (
               <nav className="mobile-dock" aria-label="Quick bill actions">
                 <button type="button" className={page==='review'?'btn btn-primary':'btn'} onClick={()=>go('review')}>Verdict</button>
