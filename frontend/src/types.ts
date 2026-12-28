@@ -58,6 +58,7 @@ export interface HealthResponse {
   status: string
   bundled_samples?: boolean
   call_practice?: boolean
+  call_audio?: boolean
   sahaayak?: boolean
   universal_bills?: boolean
   budget_preview?: boolean

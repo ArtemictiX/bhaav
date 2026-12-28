@@ -1,10 +1,12 @@
+type Clips = typeof import('../examples/practiceClips.json')
 import visitLines from '../examples/visitLines.json'
 import { useEffect, useId, useRef, useState } from 'react'
-import { practiceCall, transcribeAudioApi, type CallScript } from '../api'
+import { practiceCall, speakCallLine, transcribeAudioApi, type CallScript } from '../api'
 import type { LangCode, Quote } from '../types'
 
 type Props = {
   live: boolean
+  liveAudio?: boolean
   onNote?: (text: string) => void
 } & ({ quote: Quote; visitDemo?: boolean; onReceipt?: never } |
   { quote?: never; visitDemo: true; live: false; onReceipt: () => void; introLanguage?: 'hi-IN' | 'en-IN' })
@@ -62,12 +64,7 @@ export function VoiceAgentPanel(props: Props) {
   </>
 }
 
-// Local voices only. Browser voice lists can be empty or populated after page load.
-function localVoices(lang: LangCode) {
-  return window.speechSynthesis?.getVoices().filter(v => v.localService && v.lang.toLowerCase().startsWith(lang.slice(0, 2))) ?? []
-}
-
-function CallSession({ quote, lang, interactive, live, desk, onNote, visitDemo, onReceipt }: Props & {
+function CallSession({ liveAudio, quote, lang, interactive, live, desk, onNote, visitDemo, onReceipt }: Props & {
   lang: LangCode
   interactive: boolean
   desk: string
@@ -88,6 +85,11 @@ function CallSession({ quote, lang, interactive, live, desk, onNote, visitDemo, 
   const recap = useRef<HTMLTextAreaElement>(null)
   const progress = useRef<HTMLOListElement>(null)
   const recording = useRef<HTMLAudioElement>(null)
+  const [useLive, enableLive] = useState(false)
+  const [readyLine, ready] = useState('')
+  const [clips, setClips] = useState<Clips>([])
+  const [blockedLine, blocked] = useState('')
+  const audioCache = useRef(new Map<string,string>())
   const hi = lang === 'hi-IN'
   const count = interactive ? (script?.turns.length ?? 0) : visible
   const completed = !!script?.recap && (interactive || finished)
@@ -107,95 +109,101 @@ function CallSession({ quote, lang, interactive, live, desk, onNote, visitDemo, 
     if (visitDemo || !quote) return
     const controller = new AbortController()
     request.current = controller
-    localVoices(lang)
-    practiceCall(quote, lang, interactive ? [] : null, controller.signal)
-      .then(data => { if (!controller.signal.aborted) setScript(data) })
+    Promise.all([practiceCall(quote, lang, interactive ? [] : null, controller.signal),
+      import('../examples/practiceClips.json').then(m=>m.default).catch(()=>[])])
+      .then(([data,files]) => { if (!controller.signal.aborted) {setClips(files);setScript(data)} })
       .catch(e => { if (!controller.signal.aborted) setError(e.message) })
     return () => request.current?.abort()
   }, [quote, lang, interactive, visitDemo])
 
-  useEffect(() => {
-    if (!script || paused || finished || declined || (interactive && script.recap)) return
-    const index = count - 1
-    const line = script.turns[index]
-    const voices = visitDemo ? [] : localVoices(lang)
-    const player = recording.current
-    let active = true
-    let speech: SpeechSynthesisUtterance | undefined
-    let timer: number
-    function advance() {
-      if (!active || interactive) return
-      if (count === script?.turns.length) finish(true)
-      else show(count + 1)
+  const index=count-1
+  // Older hosts return just the original transcript. Require a full prefix match
+  // before using a recorded dialogue, including the package-specific closing.
+  const legacy=script && !visitDemo && !script.voice_lines
+    ? script.turns.map((turn,i)=>clips.find(c=>c.lang===lang && c.index===i && c.legacy===turn &&
+      (i!==3 || c.package===(script.kind==='package')))?.line)
+    : undefined
+  const lines=script?.voice_lines ?? (legacy?.every((s):s is string=>!!s) ? legacy : script?.turns)
+  const line=lines?.[index]
+  const bundled=visitDemo ? lang+'-'+index+'.mp3' :
+    clips.find(c=>c.index===index && c.lang===lang && c.line===line)?.file
+  const canGenerate=!!liveAudio && !!quote && !bundled && !visitDemo && !!script?.voice_lines
+  const waiting=canGenerate && !useLive && !captions
+  const loadingVoice=canGenerate && useLive && !captions && readyLine!==line && !completed && !declined
+
+  useEffect(()=>{
+    if(!line || paused || finished || declined || waiting || (interactive && script?.recap))return
+    const player=recording.current
+    const controller=new AbortController()
+    const {signal}=controller
+    let timer:number
+    function advance(){
+      if(signal.aborted || interactive)return
+      if(count===script?.turns.length)finish(true)
+      else show(count+1)
     }
-    function fallback() {
-      if (!active) return
+    function fallback(){
+      if(signal.aborted)return
       clearTimeout(timer)
+      blocked('')
+      player?.pause()
       setCaptions(true)
-      timer = window.setTimeout(advance, Math.max(1800, line.length * 48))
+      timer=window.setTimeout(advance,Math.max(1800,(line?.length ?? 0)*48))
     }
-    if (visitDemo && player && !captions) {
-      // One player across turns keeps mobile playback tied to the original tap.
-      const clip = '/examples/' + lang + '-' + index + '.mp3'
-      if (player.getAttribute('src') !== clip) player.src = clip
-      player.onended = () => {
-        if (!active) return
+    function play(src:string){
+      if(signal.aborted || !player)return
+      if(player.getAttribute('src')!==src)player.src=src
+      player.onended=()=>{
+        if(signal.aborted)return
         clearTimeout(timer)
-        timer = window.setTimeout(advance, 250)
+        timer=window.setTimeout(advance,300)
       }
-      player.onerror = fallback
-      timer = window.setTimeout(fallback, 18000)
-      if (player.ended) advance()
-      else void player.play().catch(fallback)
-    } else if (voices.length && !captions && window.SpeechSynthesisUtterance) {
-      const spoken = line.replace(/₹([\d,]+(?:\.\d+)?)/g, (_, n: string) =>
-        n.replaceAll(',', '') + (hi ? ' रुपये' : ' rupees'))
-      try {
-        speech = new SpeechSynthesisUtterance(spoken)
-        speech.voice = voices[index % 2] ?? voices[0]
-      } catch {
-        fallback()
-        return () => { active = false; clearTimeout(timer) }
-      }
-      speech.lang = lang
-      speech.rate = index % 2 ? 0.92 : 1
-      speech.onstart = () => {
-        if (!active) return
+      player.onerror=fallback
+      player.onplaying=()=>{clearTimeout(timer);timer=window.setTimeout(fallback,30000)}
+      timer=window.setTimeout(fallback,30000)
+      if(player.ended)advance()
+      else void player.play().catch(err=>{
+        if(signal.aborted)return
+        if(err?.name!=='NotAllowedError')return fallback()
         clearTimeout(timer)
-        timer = window.setTimeout(fallback, 24000)
-      }
-      speech.onend = () => {
-        if (!active) return
-        clearTimeout(timer)
-        timer = window.setTimeout(advance, 350)
-      }
-      speech.onerror = fallback
-      // Some browsers list a local voice but never start it.
-      timer = window.setTimeout(fallback, 1800)
-      try {
-        window.speechSynthesis.cancel?.()
-        window.speechSynthesis.speak(speech)
-      } catch { fallback() }
-    } else fallback()
-    return () => {
-      active = false
+        blocked(src)
+      })
+    }
+    const cached=audioCache.current.get(line)
+    if(!player || captions)fallback()
+    else if(bundled)play('/examples/'+(visitDemo?'':'practice/')+bundled)
+    else if(cached)play(cached)
+    else if(quote && canGenerate && useLive){
+      speakCallLine(quote,lang,interactive?replies:null,index,signal).then(data=>{
+        if(signal.aborted)return
+        if(data.line!==line || !data.audio_base64)throw new Error()
+        const src='data:audio/mpeg;base64,'+data.audio_base64
+        audioCache.current.set(line,src)
+        ready(line)
+        play(src)
+      }).catch(fallback)
+    }else fallback()
+    return ()=>{
+      controller.abort()
       clearTimeout(timer)
-      if (player) {
-        player.onerror = player.onended = null
-        player.pause()
-      }
-      if (speech) {
-        speech.onstart = speech.onend = speech.onerror = null
-        window.speechSynthesis.cancel()
-      }
+      if(player){player.onerror=player.onended=player.onplaying=null;player.pause()}
     }
-  }, [script, count, paused, finished, interactive, lang, captions, hi, declined, visitDemo])
+  },[script,count,index,line,paused,finished,interactive,declined,visitDemo,captions,waiting,bundled,quote,canGenerate,useLive,lang,replies])
+
+  function resumeBlocked(){
+    const player=recording.current
+    if(!player || player.getAttribute('src')!==blockedLine)return
+    const fail=()=>{if(player===recording.current && player.getAttribute('src')===blockedLine)setCaptions(true)}
+    blocked('')
+    void player.play().catch(fail)
+  }
 
   async function submit() {
     if (busy || !draft.trim() || !quote) return
     const controller = new AbortController()
     request.current = controller
     const next = [...replies, draft.trim()]
+    blocked('')
     setBusy(true)
     setError('')
     try {
@@ -225,19 +233,28 @@ function CallSession({ quote, lang, interactive, live, desk, onNote, visitDemo, 
     {!script && !error && <p role="status">Checking the ledger…</p>}
     {script && <>
       <div className="call-actions">
-        {!interactive && !finished && <>
-          <button className="text-action" onClick={() => pause(!paused)}>{paused ? 'Resume' : 'Pause'}</button>
+        {!interactive && !finished && !waiting && <>
+          {!blockedLine && <button className="text-action" disabled={loadingVoice} onClick={() => pause(!paused)}>{paused ? 'Resume' : 'Pause'}</button>}
           <button className="text-action" onClick={() => { show(script.turns.length); finish(true) }}>Full transcript</button>
         </>}
-        {visitDemo && <audio hidden ref={recording} />}
-        <small>{captions ? 'Text playback' : visitDemo ? 'Recorded with Bulbul v4 Flash' : 'On-device voice'}</small>
+        <audio hidden ref={recording} />
+        {blockedLine && !finished && !declined && !completed &&
+          <button type="button" className="btn" onClick={resumeBlocked}>Tap to play voice</button>}
+        {waiting && !finished && !completed && !declined ? <>
+          <small>Bulbul speaks the scripted lines and amounts. Each new line uses live credits.</small>
+          <button type="button" className="btn" onClick={()=>enableLive(true)}>Play with Bulbul</button>
+          <button type="button" className="text-action" onClick={()=>setCaptions(true)}>Text only</button>
+        </> : <small>{captions ? 'Text playback' : bundled ? 'Recorded with Bulbul v4 Flash' :
+          useLive ? (loadingVoice && !paused && !finished ? 'Preparing voice…' : 'Bulbul v4 Flash') : 'Text playback'}</small>}
       </div>
       <ol className="call-lines" aria-live="polite" lang={lang}>
-        {script.turns.slice(0, count).map((line, i) => <li key={i} aria-current={i === count - 1 && !finished ? 'step' : undefined}>
+        {(lines ?? script.turns).slice(0, count).map((spoken, i) => {
+          const line=interactive && i%2 ? script.turns[i] : spoken
+          return <li key={i} aria-current={i === count - 1 && !finished ? 'step' : undefined}>
           <strong>{i % 2 ? (interactive ? 'You' : desk === 'vendor' ? 'Vendor' : 'Billing desk') : visitDemo ? 'Sahaayak' : 'BHAAV'}</strong>
           <span>{line.split(/(₹[0-9,]+(?:\.\d+)?)/g).map((part,j) =>
             part.startsWith('₹') ? <mark key={j}>{part}</mark> : part)}</span>
-        </li>)}
+        </li>})}
       </ol>
       <ol ref={progress} className="call-checks" lang={lang} aria-label="Practice checks">
         {script.steps.map((step, i) => {
@@ -259,7 +276,7 @@ function CallSession({ quote, lang, interactive, live, desk, onNote, visitDemo, 
         <button type="button" className="text-action" disabled={busy} onClick={() => {
           setError(''); setDeclined(true)
         }}>Decline</button>
-        {live && <VoiceInput disabled={busy} onText={setDraft} onError={setError} onBusy={setBusy}/>}
+        {live && <VoiceInput disabled={busy || loadingVoice} onText={setDraft} onError={setError} onBusy={value=>{if(value)recording.current?.pause();setBusy(value)}}/>}
       </form>}
       {completed && <div className="call-recap">
         <label htmlFor={recapId}>WhatsApp follow-up</label>
@@ -312,7 +329,6 @@ function VoiceInput({ disabled, onText, onError, onBusy }: {
     onError('')
     let stream: MediaStream | undefined
     try {
-      window.speechSynthesis?.cancel()
       stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       if (controller.signal.aborted) { stream.getTracks().forEach(track => track.stop()); return }
       const rec = new MediaRecorder(stream)

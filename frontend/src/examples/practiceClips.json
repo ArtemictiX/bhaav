@@ -1,0 +1,202 @@
+[
+  {
+    "lang": "en-IN",
+    "index": 0,
+    "line": "Hi, I’m BHAAV’s AI billing assistant. Could you check the subtotal? It says ₹16,000. I get ₹15,600. That’s ₹400 lower.",
+    "legacy": "Hi, I’m BHAAV, an AI billing assistant. The printed subtotal is ₹16,000. The items add up to ₹15,600, which is ₹400 lower. Can you verify the amount?",
+    "file": "8f9caa9a66e2e2f45db4.mp3"
+  },
+  {
+    "lang": "en-IN",
+    "index": 1,
+    "line": "I’ve checked it. It comes to ₹15,600.",
+    "legacy": "₹15,600",
+    "file": "6adb593f7558bed59039.mp3"
+  },
+  {
+    "lang": "en-IN",
+    "index": 2,
+    "line": "Thanks. So the correct subtotal is ₹15,600, right?",
+    "legacy": "Please confirm the revised subtotal is ₹15,600.",
+    "file": "101e89dad69c1ce72de3.mp3"
+  },
+  {
+    "lang": "en-IN",
+    "index": 3,
+    "line": "Yes, that’s right.",
+    "legacy": "Yes, I confirm.",
+    "package": false,
+    "file": "8425019abc36b44fed3f.mp3"
+  },
+  {
+    "lang": "hi-IN",
+    "index": 0,
+    "line": "नमस्ते, मैं भाव की एआई असिस्टेंट हूँ। बिल में सबटोटल ₹16,000 है। सब जोड़ने पर ₹15,600 बनते हैं, यानी ₹400 कम। एक बार चेक कर लेंगे?",
+    "legacy": "नमस्ते। मैं भाव का एआई बिल सहायक हूँ। यह अभ्यास है। बिल में उप-योग ₹16,000 है। मदों का जोड़ ₹15,600 है, यानी ₹400 कम। कृपया जाँचकर सही राशि बताइए।",
+    "file": "4051f80d7b453c818cbc.mp3"
+  },
+  {
+    "lang": "hi-IN",
+    "index": 1,
+    "line": "जी, मैंने चेक किया। ₹15,600 बनते हैं।",
+    "legacy": "₹15,600",
+    "file": "395132bd072b5b4668e9.mp3"
+  },
+  {
+    "lang": "hi-IN",
+    "index": 2,
+    "line": "तो सबटोटल ₹15,600 हुआ, सही समझी?",
+    "legacy": "क्या आप पुष्टि करते हैं कि उप-योग ₹15,600 है?",
+    "file": "6116d7e8320cb9420369.mp3"
+  },
+  {
+    "lang": "hi-IN",
+    "index": 3,
+    "line": "जी, बिल्कुल सही है।",
+    "legacy": "हाँ, पुष्टि करता हूँ।",
+    "package": false,
+    "file": "972d0926994791346744.mp3"
+  },
+  {
+    "lang": "en-IN",
+    "index": 0,
+    "line": "Hi, I’m BHAAV’s AI billing assistant. Could you walk me through the package? What’s included, and what would we pay for separately?",
+    "legacy": "Hi, I’m BHAAV, an AI billing assistant. Which services and supplies are included in the package? Please list exclusions.",
+    "file": "b0238e4b2f984197ad75.mp3"
+  },
+  {
+    "lang": "en-IN",
+    "index": 1,
+    "line": "Sure, let me send you the full list.",
+    "legacy": "I’ll send the list.",
+    "file": "dbd8c3e28e1da55d07b1.mp3"
+  },
+  {
+    "lang": "en-IN",
+    "index": 2,
+    "line": "Thanks. Could you include the exclusions and their charges in writing too?",
+    "legacy": "Can you confirm you’ll send the exclusions in writing?",
+    "file": "79229a70232fa766cd9d.mp3"
+  },
+  {
+    "lang": "en-IN",
+    "index": 3,
+    "line": "Yes, I’ll include those charges too.",
+    "legacy": "Yes, I confirm.",
+    "package": true,
+    "file": "e8d8dc6aab5825d7fca2.mp3"
+  },
+  {
+    "lang": "hi-IN",
+    "index": 0,
+    "line": "नमस्ते, मैं भाव की एआई असिस्टेंट हूँ। एक बात समझनी थी। पैकेज में क्या शामिल है, और किन चीज़ों के पैसे अलग से लगेंगे?",
+    "legacy": "नमस्ते। मैं भाव का एआई बिल सहायक हूँ। यह अभ्यास है। पैकेज में कौन सी सेवाएँ और सामग्री शामिल हैं? बाहर की मदें अलग से बताइए।",
+    "file": "d4698c62d69451b4b1fc.mp3"
+  },
+  {
+    "lang": "hi-IN",
+    "index": 1,
+    "line": "जी, मैं आपको पूरी लिस्ट भेज देता हूँ।",
+    "legacy": "मैं सूची भेज दूँगा।",
+    "file": "9562c14bf7e0c634dc4f.mp3"
+  },
+  {
+    "lang": "hi-IN",
+    "index": 2,
+    "line": "शुक्रिया। जो चीज़ें पैकेज में नहीं हैं, उनके दाम भी लिखकर भेज देंगे?",
+    "legacy": "क्या आप पैकेज से बाहर के शुल्क लिखकर भेजेंगे?",
+    "file": "5b26327d7d89bb488434.mp3"
+  },
+  {
+    "lang": "hi-IN",
+    "index": 3,
+    "line": "हाँ, दाम भी लिख दूँगा।",
+    "legacy": "हाँ, पुष्टि करता हूँ।",
+    "package": true,
+    "file": "8d40313af248d4996a0f.mp3"
+  },
+  {
+    "lang": "en-IN",
+    "index": 0,
+    "line": "Hi, I’m BHAAV’s AI billing assistant. Could you check the amount on line 3? It says ₹18,000. At that rate, I get ₹22,500. That’s ₹4,500 higher.",
+    "legacy": "Hi, I’m BHAAV, an AI billing assistant. The printed amount on line 3 is ₹18,000. Quantity times rate gives ₹22,500, which is ₹4,500 higher. Can you verify the amount?",
+    "file": "d839e2ec63447ab5028a.mp3"
+  },
+  {
+    "lang": "en-IN",
+    "index": 1,
+    "line": "I’ve checked it. It comes to ₹22,500.",
+    "legacy": "₹22,500",
+    "file": "dbdcc59e39b54f2be49e.mp3"
+  },
+  {
+    "lang": "en-IN",
+    "index": 2,
+    "line": "Thanks. So the correct amount on line 3 is ₹22,500, right?",
+    "legacy": "Please confirm the revised amount on line 3 is ₹22,500.",
+    "file": "926d50636cf357ce0daf.mp3"
+  },
+  {
+    "lang": "hi-IN",
+    "index": 0,
+    "line": "नमस्ते, मैं भाव की एआई असिस्टेंट हूँ। बिल में पंक्ति 3 की राशि ₹18,000 है। रेट के हिसाब से ₹22,500 बनते हैं, यानी ₹4,500 ज़्यादा। एक बार चेक कर लेंगे?",
+    "legacy": "नमस्ते। मैं भाव का एआई बिल सहायक हूँ। यह अभ्यास है। बिल में पंक्ति 3 की राशि ₹18,000 है। मात्रा और दर का गुणनफल ₹22,500 है, यानी ₹4,500 ज़्यादा। कृपया जाँचकर सही राशि बताइए।",
+    "file": "0b85fe63df2ae6cf1855.mp3"
+  },
+  {
+    "lang": "hi-IN",
+    "index": 1,
+    "line": "जी, मैंने चेक किया। ₹22,500 बनते हैं।",
+    "legacy": "₹22,500",
+    "file": "d464a2a38db3f48eda2a.mp3"
+  },
+  {
+    "lang": "hi-IN",
+    "index": 2,
+    "line": "तो पंक्ति 3 की राशि ₹22,500 हुआ, सही समझी?",
+    "legacy": "क्या आप पुष्टि करते हैं कि पंक्ति 3 की राशि ₹22,500 है?",
+    "file": "1383cd802eb01af5004f.mp3"
+  },
+  {
+    "lang": "en-IN",
+    "index": 0,
+    "line": "Hi, I’m BHAAV’s AI billing assistant. Could you check the subtotal? It says ₹2,18,000. I get ₹2,15,000. That’s ₹3,000 lower.",
+    "legacy": "Hi, I’m BHAAV, an AI billing assistant. The printed subtotal is ₹2,18,000. The items add up to ₹2,15,000, which is ₹3,000 lower. Can you verify the amount?",
+    "file": "56e21b615f68a1d73546.mp3"
+  },
+  {
+    "lang": "en-IN",
+    "index": 1,
+    "line": "I’ve checked it. It comes to ₹2,15,000.",
+    "legacy": "₹2,15,000",
+    "file": "8e86ff06e670d24646ec.mp3"
+  },
+  {
+    "lang": "en-IN",
+    "index": 2,
+    "line": "Thanks. So the correct subtotal is ₹2,15,000, right?",
+    "legacy": "Please confirm the revised subtotal is ₹2,15,000.",
+    "file": "8f1f1cd3f3bc217ceaba.mp3"
+  },
+  {
+    "lang": "hi-IN",
+    "index": 0,
+    "line": "नमस्ते, मैं भाव की एआई असिस्टेंट हूँ। बिल में सबटोटल ₹2,18,000 है। सब जोड़ने पर ₹2,15,000 बनते हैं, यानी ₹3,000 कम। एक बार चेक कर लेंगे?",
+    "legacy": "नमस्ते। मैं भाव का एआई बिल सहायक हूँ। यह अभ्यास है। बिल में उप-योग ₹2,18,000 है। मदों का जोड़ ₹2,15,000 है, यानी ₹3,000 कम। कृपया जाँचकर सही राशि बताइए।",
+    "file": "f2898ba5657227454492.mp3"
+  },
+  {
+    "lang": "hi-IN",
+    "index": 1,
+    "line": "जी, मैंने चेक किया। ₹2,15,000 बनते हैं।",
+    "legacy": "₹2,15,000",
+    "file": "6e28f29e320201a3c257.mp3"
+  },
+  {
+    "lang": "hi-IN",
+    "index": 2,
+    "line": "तो सबटोटल ₹2,15,000 हुआ, सही समझी?",
+    "legacy": "क्या आप पुष्टि करते हैं कि उप-योग ₹2,15,000 है?",
+    "file": "fbc8c3e5a3dd764b6662.mp3"
+  }
+]

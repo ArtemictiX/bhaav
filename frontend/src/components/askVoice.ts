@@ -34,34 +34,16 @@ export async function recordQuestion(signal:AbortSignal, ready:(stop:()=>void)=>
   return result.transcript.trim()
 }
 
-export async function playAnswer(signal:AbortSignal,lang:string,phrase:number,gap:string|null,answer:string,live:boolean){
-  let failure:unknown
-  if(live){
-    try {
-      const {audio_base64}=await speakGuidance(lang,phrase,gap,signal)
-      signal.throwIfAborted()
-      if(audio_base64){
-        const audio=new Audio('data:audio/mpeg;base64,'+audio_base64)
-        await new Promise<void>((resolve,reject)=>{
-          const cancel=()=>{audio.pause();audio.removeAttribute('src');resolve()}
-          signal.addEventListener('abort',cancel,{once:true})
-          audio.onended=()=>resolve()
-          audio.onerror=()=>reject(new Error('Audio unavailable'))
-          audio.play().catch(reject)
-        })
-        return
-      }
-    }catch(err){signal.throwIfAborted();failure=err}
-  }
-  const code=lang==='hinglish'?'en-IN':lang
-  const voice=window.speechSynthesis?.getVoices().find(v=>v.localService && v.lang.replace('_','-').toLowerCase().startsWith(code.slice(0,2)))
-  if(!voice)throw failure ?? new Error('No installed voice')
+export async function playAnswer(signal:AbortSignal,lang:string,phrase:number,gap:string|null){
+  const {audio_base64}=await speakGuidance(lang,phrase,gap,signal)
+  signal.throwIfAborted()
+  if(!audio_base64)throw new Error('Audio unavailable')
+  const audio=new Audio('data:audio/mpeg;base64,'+audio_base64)
   await new Promise<void>((resolve,reject)=>{
-    const u=new SpeechSynthesisUtterance(answer)
-    u.voice=voice;u.lang=voice.lang
-    u.onend=()=>resolve()
-    u.onerror=()=>reject(failure ?? new Error('Device voice failed'))
-    signal.addEventListener('abort',()=>{window.speechSynthesis.cancel();resolve()},{once:true})
-    window.speechSynthesis.speak(u)
+    const cancel=()=>{audio.pause();audio.removeAttribute('src');resolve()}
+    signal.addEventListener('abort',cancel,{once:true})
+    audio.onended=()=>resolve()
+    audio.onerror=()=>reject(new Error('Audio unavailable'))
+    audio.play().catch(reject)
   })
 }

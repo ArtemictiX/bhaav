@@ -185,8 +185,8 @@ export function AskSahaayak({page,hasBill,held,gap,live,rows,pair,proofCount,sho
         <div className="ask-actions">
           {topic!=='unknown' && <button type="button" className="btn btn-primary" onClick={navigate}>
             {t[destination==='compare'?3:destination==='outcomes'?12:destination==='reply'?2:destination==='items'?1:21]}</button>}
-          {!busy && <button type="button" className="text-action" aria-describedby={live?'ask-privacy':undefined} onClick={()=>void run(playing,
-            signal=>playAnswer(signal,lang,phrase,phrase===5?difference:null,answer,live),
+          {live && !busy && <button type="button" className="text-action" aria-describedby="ask-privacy" onClick={()=>void run(playing,
+            signal=>playAnswer(signal,lang,phrase,phrase===5?difference:null),
             noAudio)}>{t[11]}</button>}
         </div>
         <form onSubmit={e=>{e.preventDefault();ask()}}>

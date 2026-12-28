@@ -395,9 +395,14 @@ export async function sendRehearsalTurnApi(
 export interface CallScript {
   kind: 'subtotal' | 'row' | 'package'
   turns: string[]
+  voice_lines?: string[]
   steps: string[]
   suggestion: string | null
   recap: string | null
+}
+
+export function speakCallLine(quote:Quote, lang:LangCode, replies:string[]|null, index:number, signal:AbortSignal) {
+  return privatePost<{line:string;audio_base64:string}>('/api/rehearse/call/voice/'+index,{quote,lang,replies},signal)
 }
 
 export function practiceCall(quote: Quote, lang: LangCode, replies: string[] | null, signal: AbortSignal) {

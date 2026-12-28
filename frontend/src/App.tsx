@@ -1047,6 +1047,7 @@ export default function App() {
                       <div className="tools">
                         {callAvailable && normalizedQuoteState && (
                           <VoiceAgentPanel key={`call-${docSessionId}`} quote={normalizedQuoteState.normalized} live={isLiveMode}
+                            liveAudio={health?.call_audio===true && !activeSampleId}
                             onNote={setPracticeNote} />
                         )}
                         {health?.sahaayak && !auditStale &&
