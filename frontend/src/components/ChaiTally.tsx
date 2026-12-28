@@ -113,14 +113,19 @@ export function ChaiTally({entries}:{entries: Entry[]}) {
     <div className="chai-summary" aria-live="polite" aria-atomic="true">
       <div>
         <small>{range}</small>
-        <div className="chai-sum">₹{formatPaise(total)}</div>
-        <span>{scoped.length} {scoped.length===1?'adjustment':'adjustments'} backed by a bill or written reply</span>
+        <div className="chai-result"><span className="chai-sum">₹{formatPaise(total)}</span> saved</div>
+        {scoped.length>0
+          ? <span>From {scoped.length} {scoped.length===1?'adjustment':'adjustments'} backed by a bill or written reply</span>
+          : <span>Log a reduction confirmed by a revised bill or written reply to see savings here.</span>}
       </div>
       <div className="chai-equivalent" ref={glass}>
         <Chai key={period+total} filled={cups>0n}/>
-        <div>{cups===0n ? <strong>₹{formatPaise(cup-rest)} to your first chai</strong> :
-          <strong>{cups.toLocaleString('en-IN')} {cups===1n?'cup':'cups'} of chai{rest>0n && <> <span>+ ₹{formatPaise(rest)} left</span></>}</strong>}
-          <small>At ₹10 a cup</small>
+        <div>{cups===0n ? <strong>Every ₹10 saved equals one cup of chai</strong> :
+          <>
+            <small><span className="chai-full">Your savings could buy</span><span className="chai-short">Worth</span></small>
+            <strong>{cups.toLocaleString('en-IN')} {cups===1n?'cup':'cups'} of chai{rest>0n && <> <span>+ ₹{formatPaise(rest)} left</span></>}</strong>
+            <small>At ₹10 a cup</small>
+          </>}
         </div>
       </div>
     </div>

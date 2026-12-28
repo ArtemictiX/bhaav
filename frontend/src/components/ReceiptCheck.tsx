@@ -172,7 +172,7 @@ function ReceiptForm({ invoice, demo, visit }: { invoice: Quote; demo: boolean; 
         <p>Line names, units, quantities and totals reconcile.{' '}
           {demo ? 'Synthetic example only.' : 'Payment is self-reported.'}</p>
         {demo && visit && toPaise(result.reduction)===30000n &&
-          <p>That’s 30 cups of chai at ₹10 each. This example stays out of Outcomes.</p>}
+          <p>In this example, ₹300 saved could buy 30 cups of chai at ₹10 each. Demo savings stay out of Outcomes.</p>}
         {!demo && !visit && toPaise(result.reduction)>0n &&
           <Suspense fallback={<p>Checking pending adjustments…</p>}>
             <LinkReceipt invoice={bill} reduction={result.reduction} paid={result.paid}/>
