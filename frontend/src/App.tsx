@@ -1,5 +1,5 @@
 import { BILL_TYPES, SUPPORTED_LANGUAGES, type SpeechLangCode, type CompareResult } from './types'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { resolveSampleImageUrl, analyzeFile, analyzeSample, confirmDocument, fetchHealth, fetchSamples, reauditQuote, speakVerdictApi } from './api'
 import { Header } from './Notebook'
 import { AskSahaayak } from './components/AskSahaayak'
@@ -14,9 +14,10 @@ import { BillWalkthrough } from './components/VisualEvidence'
 import { FamilyVoicePanel } from './components/FamilyVoicePanel'
 import { EditableLineItemTable } from './components/EditableLineItemTable'
 import { FindingsPanel } from './components/FindingsPanel'
-import { OutcomeTracker } from './components/OutcomeTracker'
+const OutcomeTracker = lazy(() => import('./components/OutcomeTracker').then(m=>({default:m.OutcomeTracker})))
 import { QuestionsCard } from './components/QuestionsCard'
 import { CounterProof } from './components/CounterProof'
+import { Reminder } from './components/Reminder'
 import { PushbackGuide } from './components/PushbackGuide'
 import { RehearsalPanel } from './components/RehearsalPanel'
 import { VoiceAgentPanel } from './components/VoiceAgentPanel'
@@ -778,7 +779,9 @@ export default function App() {
           suggestEnabled={page==='compare' && health?.token_factory_available === true}
             saved={savedEstimate} onUseSnapshot={setUsingSnapshot}
             current={!auditStale && !activeSampleId && quote?.line_items.length ? quote : undefined}/></div>}
-        {page==='outcomes' && <OutcomeTracker onProof={setProofCount} vendorType={sector} practiceNote={practiceNote}/>}
+        {page==='outcomes' && <Suspense fallback={<p role="status">Opening Outcomes…</p>}>
+          <OutcomeTracker onProof={setProofCount} vendorType={sector} practiceNote={practiceNote}/>
+        </Suspense>}
         <div hidden={!inQuote}>
           {(page==='home' || needsQuote) && <section className={page === 'home' ? 'landing front-page' : 'landing'}>
             <div className="welcome" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)void handleFileSelected(f)}}>
@@ -1033,6 +1036,9 @@ export default function App() {
                       )}
                     </div>
                   )}
+                  {!auditStale && !reauditing && <Reminder key={docSessionId} sample={!!activeSampleId}
+                    reason={redMathCount || pendingSource || unreadableCount ? 'clarification' : /invoice/i.test(quote.document_type)?'payment':'estimate'}
+                    amount={counter ? money(counter.difference.replace(/^-/,'')) : undefined}/>}
                   {((callAvailable && normalizedQuoteState)
                     || (health?.sahaayak && !auditStale && (health.universal_bills || ['garage','landlord','contractor','hospital','import','export'].includes(sector)))
                     || (!auditStale && normalizedQuoteState && health?.content_studio_available)) && (

@@ -170,6 +170,6 @@ export function formatPaise(paise: bigint): string {
   const abs = neg ? -paise : paise
   const whole = abs / 100n
   const frac = (abs % 100n).toString().padStart(2, '0')
-  const wholeFormatted = Number(whole).toLocaleString('en-IN')
+  const wholeFormatted = whole.toLocaleString('en-IN')
   return `${neg ? '-' : ''}${wholeFormatted}${frac === '00' ? '' : `.${frac}`}`
 }

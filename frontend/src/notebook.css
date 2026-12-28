@@ -132,6 +132,53 @@ audio{max-width:100%;margin:12px 0}
 .changes p{padding:6px 4px 18px}
 .saved-total{font-size:clamp(36px,5vw,68px);font-weight:600;margin:32px 0;padding:18px 0;border-block:2px solid var(--ink)}
 .saved-total small{font-size:16px}
+.chai-tally{margin:24px 0 0;padding:12px 0 20px;border-block:2px solid var(--ink)}
+.receipt-link{display:grid;gap:12px;justify-items:start;margin-top:16px}
+.receipt-link label{display:grid;gap:6px;max-width:100%;min-width:0}
+.receipt-link select{min-width:0;max-width:100%;min-height:44px;font-size:16px;color:var(--ink);background:var(--surface)}
+.chai-period,.follow-up-row,.reminder-actions,.reminder-trigger,.include-amount{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.chai-period button{background:none;color:var(--ink);border:0;min-height:44px;padding:6px 10px;font:600 14px var(--sans);cursor:pointer}
+.chai-period button[aria-pressed=true]{background:var(--yellow);color:var(--print)}
+.chai-period button:hover{text-decoration:underline;text-underline-offset:4px}
+.chai-summary{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:center;margin-top:10px;overflow-wrap:anywhere}
+.chai-summary small{display:block;color:var(--muted);font-size:14px}
+.chai-sum{font-size:clamp(36px,5vw,64px);font-weight:600;letter-spacing:-.055em}
+.chai-equivalent{display:flex;align-items:center;gap:12px;font-size:clamp(17px,2.1vw,26px);line-height:1.45}
+.chai-equivalent strong span{display:inline-block;max-width:100%}
+.chai-sketch{width:clamp(90px,13vw,155px);flex:none}
+.chai-card{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.chai-card img{width:min(100%,340px);height:auto;border:1px solid var(--border-strong)}
+.chai-card button{min-height:44px}
+.chai-pour{transform-origin:center bottom;transform-box:fill-box}
+@media(prefers-reduced-motion:no-preference){
+  .chai-pour{animation:fill-chai .68s var(--ease-out)}
+  .chai-steam path{stroke-dasharray:50;animation:draw-steam 1.2s var(--ease-out) .24s backwards}
+  .chai-steam path:nth-child(2){animation-delay:.36s}
+  @keyframes fill-chai{from{transform:scaleY(.04);opacity:.4}}
+  @keyframes draw-steam{from{stroke-dashoffset:50;opacity:0;transform:translateY(7px)}}
+}
+.follow-up-row{justify-content:space-between;font-size:14px;min-width:0;overflow-wrap:anywhere}
+.outcome-row .follow-up-row{width:100%;justify-content:flex-start}
+.reminder-trigger{padding-inline:0;text-decoration:underline;text-underline-offset:4px}
+.reminder-fields{display:grid;gap:14px;grid-template-columns:minmax(0,1fr);font-size:16px}
+.reminder-fields label:not(.include-amount){display:grid;gap:5px;min-width:0}
+.reminder-fields input:not([type=checkbox]),.reminder-fields select{width:100%;min-width:0;min-height:44px;font:inherit;color:var(--ink);background:var(--surface);padding:8px;border:1px solid var(--border-strong);border-radius:var(--radius)}
+.reminder-date{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:12px}
+.reminder-fields .include-amount{display:grid;grid-template-columns:auto 1fr;min-height:44px}
+.include-amount input{width:20px;height:20px;accent-color:var(--accent)}
+.reminder-preview{border-block:1px dashed var(--border-strong);padding:12px 0}
+.reminder-preview p,.review-layout .reminder-preview p{margin:6px 0 0;color:var(--ink);font-size:15px}
+.reminder-fields small,.paper-slip .reminder-fields small{color:var(--muted);font-size:13px}
+.reminder-actions .btn{font-size:14px;padding:10px 12px;min-height:44px;white-space:normal}
+.reminder-fields [role=status]:empty{display:none}
+@media(max-width:740px){
+  .chai-summary{grid-template-columns:minmax(0,1fr);gap:8px;font-size:14px}
+  .chai-equivalent{padding-right:28px}
+  .chai-period{gap:0;justify-content:space-between}
+  .chai-period button{font-size:clamp(12px,3.4vw,14px);padding-inline:4px}
+  .reminder-actions .btn{width:100%}
+  .follow-up-row .text-action{padding-inline:0}
+}
 .outcome-list,.outcome-form,.outcome-row{padding:18px 0}
 .outcome-row{border:none;border-bottom:1px dashed var(--border-strong);background:none;gap:12px}
 .notice{background:var(--green-bg);color:var(--green);padding:8px 16px;margin-block:12px}
@@ -208,18 +255,18 @@ audio{max-width:100%;margin:12px 0}
 .landing .paper-slip button:nth-of-type(3) svg{background:#a0e0d1}
 .proof dl{display:flex;gap:14px 30px;flex-wrap:wrap;margin-block:18px}
 .proof dt{color:var(--muted);font-size:14px}
-.counter-slip{margin:auto;width:min(480px,94vw);max-height:90dvh;padding:clamp(16px,4vw,30px);color:var(--ink);background:var(--surface);border:2px solid var(--ink);box-shadow:-4px 4px var(--ink);overflow-wrap:anywhere;overscroll-behavior:contain}
-.counter-slip::backdrop{background:#0b1327ba}
-.counter-slip header,.counter-slip details button{display:flex;justify-content:space-between;align-items:center;gap:12px}
-.counter-slip header{margin-bottom:12px;border-bottom:1px dashed var(--border-strong)}
+:is(.counter-slip,.reminder){margin:auto;width:min(480px,94vw);max-height:90dvh;padding:clamp(16px,4vw,30px);color:var(--ink);background:var(--surface);border:2px solid var(--ink);box-shadow:-4px 4px var(--ink);overflow-wrap:anywhere;overscroll-behavior:contain}
+:is(.counter-slip,.reminder)::backdrop{background:#0b1327ba}
+:is(.counter-slip,.reminder) header,:is(.counter-slip,.reminder) details button{display:flex;justify-content:space-between;align-items:center;gap:12px}
+:is(.counter-slip,.reminder) header{margin-bottom:12px;border-bottom:1px dashed var(--border-strong)}
 .counter-slip blockquote{margin:18px 0;font:500 clamp(19px,4.9vw,27px)/1.55 var(--sans);user-select:text}
 .counter-slip mark{background:linear-gradient(transparent 5%,var(--yellow) 5% 95%,transparent 95%);color:#262626;white-space:nowrap}
-.counter-slip select{max-width:100%;min-height:44px}
-.counter-slip [role=status]{font-size:14px;margin-top:8px}
+:is(.counter-slip,.reminder) select{max-width:100%;min-height:44px}
+:is(.counter-slip,.reminder) [role=status]{font-size:14px;margin-top:8px}
 .counter-slip summary,.counter-slip details button{cursor:pointer;width:100%;text-align:left;color:var(--ink);font:500 16px/1.45 var(--sans);background:none;border:0;border-top:1px dashed var(--border-strong);padding:13px 0}
 .counter-slip details span{text-decoration:underline;text-underline-offset:3px}
 @media(prefers-reduced-motion:no-preference){
-  .counter-slip[open]{animation:counter-in .26s cubic-bezier(.22,1,.36,1)}
+  :is(.counter-slip,.reminder)[open]{animation:counter-in .26s cubic-bezier(.22,1,.36,1)}
   @keyframes counter-in{from{opacity:0;transform:translateY(14px) rotate(-1deg)}}
 }
 .proof dd{font-size:clamp(19px,2vw,26px);font-weight:600;margin:0}
