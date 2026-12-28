@@ -1,3 +1,4 @@
+import visitLines from '../examples/visitLines.json'
 import { useEffect, useId, useRef, useState } from 'react'
 import { practiceCall, transcribeAudioApi, type CallScript } from '../api'
 import type { LangCode, Quote } from '../types'
@@ -11,17 +12,7 @@ type Props = {
 function visitScript(hi: boolean): CallScript {
   return {
     kind: 'row', suggestion: null,
-    turns: hi ? [
-      'नमस्ते, मैं भाव का एआई सहायक हूँ। सामान सस्ता हुआ, फिर भी बिल ₹2,000 है। ये ₹300 किस लिए हैं?',
-      'विज़िट चार्ज है। ये पहले तय नहीं हुआ था। इसे हटा देता हूँ। अब बिल ₹1,700 है।',
-      'तो वही काम, कुल ₹1,700। सही है?',
-      'हाँ, ₹1,700। नया बिल भेजता हूँ।',
-    ] : [
-      'Hi, I’m BHAAV’s AI assistant. Materials cost less, but the bill is still ₹2,000. What’s the ₹300 charge?',
-      'That’s a visit fee. We didn’t agree on it, so I’ll waive it. That brings it to ₹1,700.',
-      'Just checking, the same work for ₹1,700 in total?',
-      'Yes, ₹1,700. I’ll send the corrected bill.',
-    ],
+    turns: visitLines[hi ? 'hi-IN' : 'en-IN'],
     steps: hi ? ['नई रकम', 'दोहराई', 'पुष्टि'] : ['Offer', 'Read back', 'Confirmed'],
     recap: hi ? 'कृपया बिना विज़िट चार्ज के ₹1,700 का नया बिल भेजें।' :
       'Please send the revised ₹1,700 bill for the same work with the visit fee waived.',
@@ -96,6 +87,7 @@ function CallSession({ quote, lang, interactive, live, desk, onNote, visitDemo, 
   const request = useRef<AbortController | null>(null)
   const recap = useRef<HTMLTextAreaElement>(null)
   const progress = useRef<HTMLOListElement>(null)
+  const recording = useRef<HTMLAudioElement>(null)
   const hi = lang === 'hi-IN'
   const count = interactive ? (script?.turns.length ?? 0) : visible
   const completed = !!script?.recap && (interactive || finished)
@@ -126,7 +118,8 @@ function CallSession({ quote, lang, interactive, live, desk, onNote, visitDemo, 
     if (!script || paused || finished || declined || (interactive && script.recap)) return
     const index = count - 1
     const line = script.turns[index]
-    const voices = localVoices(lang)
+    const voices = visitDemo ? [] : localVoices(lang)
+    const player = recording.current
     let active = true
     let speech: SpeechSynthesisUtterance | undefined
     let timer: number
@@ -141,7 +134,20 @@ function CallSession({ quote, lang, interactive, live, desk, onNote, visitDemo, 
       setCaptions(true)
       timer = window.setTimeout(advance, Math.max(1800, line.length * 48))
     }
-    if (voices.length && !captions && window.SpeechSynthesisUtterance) {
+    if (visitDemo && player && !captions) {
+      // One player across turns keeps mobile playback tied to the original tap.
+      const clip = '/examples/' + lang + '-' + index + '.mp3'
+      if (player.getAttribute('src') !== clip) player.src = clip
+      player.onended = () => {
+        if (!active) return
+        clearTimeout(timer)
+        timer = window.setTimeout(advance, 250)
+      }
+      player.onerror = fallback
+      timer = window.setTimeout(fallback, 18000)
+      if (player.ended) advance()
+      else void player.play().catch(fallback)
+    } else if (voices.length && !captions && window.SpeechSynthesisUtterance) {
       const spoken = line.replace(/₹([\d,]+(?:\.\d+)?)/g, (_, n: string) =>
         n.replaceAll(',', '') + (hi ? ' रुपये' : ' rupees'))
       try {
@@ -174,12 +180,16 @@ function CallSession({ quote, lang, interactive, live, desk, onNote, visitDemo, 
     return () => {
       active = false
       clearTimeout(timer)
+      if (player) {
+        player.onerror = player.onended = null
+        player.pause()
+      }
       if (speech) {
         speech.onstart = speech.onend = speech.onerror = null
         window.speechSynthesis.cancel()
       }
     }
-  }, [script, count, paused, finished, interactive, lang, captions, hi, declined])
+  }, [script, count, paused, finished, interactive, lang, captions, hi, declined, visitDemo])
 
   async function submit() {
     if (busy || !draft.trim() || !quote) return
@@ -219,7 +229,8 @@ function CallSession({ quote, lang, interactive, live, desk, onNote, visitDemo, 
           <button className="text-action" onClick={() => pause(!paused)}>{paused ? 'Resume' : 'Pause'}</button>
           <button className="text-action" onClick={() => { show(script.turns.length); finish(true) }}>Full transcript</button>
         </>}
-        <small>{captions ? 'Text playback' : 'On-device voice'}</small>
+        {visitDemo && <audio hidden ref={recording} />}
+        <small>{captions ? 'Text playback' : visitDemo ? 'Recorded with Bulbul v4 Flash' : 'On-device voice'}</small>
       </div>
       <ol className="call-lines" aria-live="polite" lang={lang}>
         {script.turns.slice(0, count).map((line, i) => <li key={i} aria-current={i === count - 1 && !finished ? 'step' : undefined}>

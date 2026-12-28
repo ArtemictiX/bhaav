@@ -15,7 +15,7 @@ assert.deepEqual([sample.estimate, sample.final_bill].map(q =>
 process.env.VITE_API_BASE_URL = ''
 const server = hosted ? null : await createServer({ server: { host: '127.0.0.1', port: 5199, proxy: { '/api': target } } })
 await server?.listen()
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, args:['--mute-audio'] })
 try {
   for (const width of [1440, 320, 390]) for (const tone of ['day', 'night']) {
     const page = await browser.newPage({ viewport: { width, height: 860 }, hasTouch: width < 600,
@@ -23,6 +23,7 @@ try {
     page.setDefaultTimeout(hosted ? 30000 : 4500)
     const errors = []
     const press = locator => width < 600 ? locator.tap() : locator.click()
+    if (width === 320) await page.route('**/examples/*.mp3',r=>r.abort())
     if (width === 320) await page.addInitScript(() => {
       // A listed voice may disappear before the OS can initialise it.
       window.SpeechSynthesisUtterance = class {
@@ -109,7 +110,11 @@ try {
     await dialog.getByText('Resume').click()
     await dialog.locator('.call-lines li').nth(1).waitFor({ timeout: 16000 })
     assert.match(await dialog.locator('[aria-current=step]').innerText(), /₹1,700/)
-    if (width === 1440) assert.match(await page.evaluate(() => window.spoken.at(-1)), /1700 rupees/)
+    if (width !== 320) {
+      await dialog.getByText('Recorded with Bulbul v4 Flash').waitFor()
+      assert.match(await dialog.locator('audio').getAttribute('src'),/en-IN-1\.mp3$/)
+    }
+    if (width === 1440) assert.deepEqual(await page.evaluate(() => window.spoken), [])
     await shot('demo', dialog)
     await dialog.getByLabel('Call language').selectOption('hi-IN')
     await dialog.getByText('Full transcript').click()
