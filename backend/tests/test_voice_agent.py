@@ -1,4 +1,6 @@
 import pytest
+import json
+from pathlib import Path
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -68,3 +70,48 @@ def test_hospital_only_requests_documentation():
     assert script["kind"] == "package" and "exclusions" in script["recap"] and "₹" not in str(script)
     assert api.post(CALL, json={"quote": q, "replies": ["12000", "yes"]}).status_code == 409
     assert api.post(CALL, json={"quote": q, "replies": script["turns"][1::2]}).json() == script
+
+
+@pytest.mark.parametrize("lang", ["en-IN", "hi-IN"])
+@pytest.mark.parametrize("sector", ["garage", "hospital", "import", "export"])
+def test_recorded_voice_matches_exact_role_and_audited_line(lang, sector):
+    root = Path(__file__).resolve().parents[2] / "frontend"
+    manifest = json.loads((root / "src/examples/practiceClips.json").read_text(encoding="utf8"))
+    script = api.post(CALL, json={"quote": sample(sector), "lang": lang}).json()
+    assert len(script["voice_lines"]) == 4
+    for index, line in enumerate(script["voice_lines"]):
+        matches = [r for r in manifest if (r["lang"], r["index"], r["line"]) == (lang, index, line)]
+        assert len(matches) == 1
+        assert (root / "public/examples/practice" / matches[0]["file"]).stat().st_size > 1000
+        if index % 2 == 0:
+            assert line == script["turns"][index]
+    if sector != "hospital":
+        assert script["turns"][1] in script["voice_lines"][1]
+
+
+def test_practice_voice_limits(monkeypatch):
+    from app.config import get_settings
+    from app.sarvam import client
+    settings = get_settings()
+    body = {"quote": sample()}
+    url = CALL + "/voice/"
+    monkeypatch.setattr(settings, "bhaav_mode", "fixture")
+    assert api.post(url+"0", json=body).status_code == 503
+    monkeypatch.setattr(settings, "bhaav_mode", "live")
+    monkeypatch.setattr(settings, "sarvam_api_key", "offline-test")
+    monkeypatch.setattr(settings, "max_daily_provider_calls", 0)
+    monkeypatch.setattr(settings, "max_daily_spend_paise", 0)
+    assert api.post(url+"0", json={**body, "text":"custom text"}).status_code == 422
+    assert api.post(url+"1", json={**body, "replies":[]}).status_code == 422
+    assert api.post(url+"4", json=body).status_code == 422
+    assert api.post(url+"0", json={"quote":{**body["quote"], "ocr_review":"pending"}}).status_code == 409
+    from types import SimpleNamespace
+    fake = SimpleNamespace(convert=lambda **kw: pytest.fail("Paid request"))
+    monkeypatch.setattr(client, "get_client", lambda: SimpleNamespace(text_to_speech=fake))
+    assert api.post(url+"0", json=body).status_code in (429, 503)
+
+
+def test_practice_spoken_amounts():
+    from app.sarvam.voice_agent import spoken_text
+    assert spoken_text("₹1,23,000.05, ₹1.", "en-IN") == "123000 rupees and 5 paise, 1 rupee."
+    assert spoken_text("₹15,600.50", "hi-IN") == "15600 रुपये और 50 पैसे"

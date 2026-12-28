@@ -31,7 +31,7 @@ from app.sarvam.decisions import audit_quote_with_prism, map_decisions_to_flags
 from app.sarvam.dictate import DEFAULT_FIXTURE_SAMPLE, dictate_line_items
 from app.sarvam.extract import run_extract, verified_upload_pages
 from app.sarvam.token_factory import suggest_compare_matches
-from app.sarvam.voice_agent import CallRequest, CallScript, practice_call
+from app.sarvam.voice_agent import CallRequest, CallScript, practice_call, practice_audio
 from app.sarvam.samvaad import router as samvaad_router, voice_available
 from app.sarvam.preflight import run_preflight
 from app.sarvam.questions import LangCode, generate_questions, template_questions
@@ -310,6 +310,7 @@ def health() -> dict[str, object]:
         "key_configured": settings.key_configured,
         "bundled_samples": settings.require_https_origins or settings.bhaav_mode == "fixture",
         "call_practice": True,
+        "call_audio": settings.bhaav_mode == "live" and settings.key_configured,
         "sahaayak": True,
         "ask_available": True,
         "universal_bills": True,
@@ -710,6 +711,28 @@ def translate_draft_endpoint(
 @app.post("/api/rehearse/call", response_model=CallScript)
 def practice_call_endpoint(req: CallRequest) -> CallScript:
     return practice_call(req.model_copy(update={"quote": resolve_sector(req.quote)[0]}))
+
+
+@app.post("/api/rehearse/call/voice/{index}")
+def practice_voice_endpoint(index: int, req: CallRequest, request: Request) -> JSONResponse:
+    settings = get_settings()
+    if settings.bhaav_mode != "live" or not settings.key_configured:
+        raise HTTPException(503, "Live practice audio is off.")
+    if req.quote.ocr_review in ("pending", "amounts"):
+        raise HTTPException(409, "Check the source before playing this call.")
+    script = practice_call_endpoint(req)
+    if not 0 <= index < len(script.turns) or (req.replies is not None and index % 2):
+        raise HTTPException(422, "Choose an available practice line.")
+    line = script.voice_lines[index]
+    with live_concurrency_guard(request):
+        check_and_increment_upload(request, action="interaction", op="tts")
+        try:
+            audio = practice_audio(line, req.lang, index)
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(502, "Practice voice unavailable. Use the transcript.") from None
+    return JSONResponse({"line": line, "audio_base64": audio}, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/rehearse/start", response_model=RehearseTurnResponse)
