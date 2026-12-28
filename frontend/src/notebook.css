@@ -208,6 +208,20 @@ audio{max-width:100%;margin:12px 0}
 .landing .paper-slip button:nth-of-type(3) svg{background:#a0e0d1}
 .proof dl{display:flex;gap:14px 30px;flex-wrap:wrap;margin-block:18px}
 .proof dt{color:var(--muted);font-size:14px}
+.counter-slip{margin:auto;width:min(480px,94vw);max-height:90dvh;padding:clamp(16px,4vw,30px);color:var(--ink);background:var(--surface);border:2px solid var(--ink);box-shadow:-4px 4px var(--ink);overflow-wrap:anywhere;overscroll-behavior:contain}
+.counter-slip::backdrop{background:#0b1327ba}
+.counter-slip header,.counter-slip details button{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.counter-slip header{margin-bottom:12px;border-bottom:1px dashed var(--border-strong)}
+.counter-slip blockquote{margin:18px 0;font:500 clamp(19px,4.9vw,27px)/1.55 var(--sans);user-select:text}
+.counter-slip mark{background:linear-gradient(transparent 5%,var(--yellow) 5% 95%,transparent 95%);color:#262626;white-space:nowrap}
+.counter-slip select{max-width:100%;min-height:44px}
+.counter-slip [role=status]{font-size:14px;margin-top:8px}
+.counter-slip summary,.counter-slip details button{cursor:pointer;width:100%;text-align:left;color:var(--ink);font:500 16px/1.45 var(--sans);background:none;border:0;border-top:1px dashed var(--border-strong);padding:13px 0}
+.counter-slip details span{text-decoration:underline;text-underline-offset:3px}
+@media(prefers-reduced-motion:no-preference){
+  .counter-slip[open]{animation:counter-in .26s cubic-bezier(.22,1,.36,1)}
+  @keyframes counter-in{from{opacity:0;transform:translateY(14px) rotate(-1deg)}}
+}
 .proof dd{font-size:clamp(19px,2vw,26px);font-weight:600;margin:0}
 .proof div:last-child dd{background:var(--yellow);color:#383838;padding-inline:6px}
 .pair-editor .btn[aria-pressed=true]{background:var(--yellow);color:var(--print)}

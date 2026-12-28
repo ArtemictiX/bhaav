@@ -15,6 +15,7 @@ import { EditableLineItemTable } from './components/EditableLineItemTable'
 import { FindingsPanel } from './components/FindingsPanel'
 import { OutcomeTracker } from './components/OutcomeTracker'
 import { QuestionsCard } from './components/QuestionsCard'
+import { CounterProof } from './components/CounterProof'
 import { PushbackGuide } from './components/PushbackGuide'
 import { RehearsalPanel } from './components/RehearsalPanel'
 import { VoiceAgentPanel } from './components/VoiceAgentPanel'
@@ -694,6 +695,10 @@ export default function App() {
     : amberMathCount ? 'Check these charges' : 'Figures match'
   const focusFinding = audit?.math_findings.find(f => f.severity==='red') ?? audit?.math_findings[0]
   const evidence = !auditStale && !mathDiscrepancyConflict && redMathCount===1 && focusFinding?.code==='SUBTOTAL_MISMATCH' ? focusFinding : null
+  const counter = evidence?.expected && evidence.actual && evidence.delta && evidence.severity==='red'
+    && !pendingSource && !unreadableCount && !reauditing && !amberMathCount && !audit?.credit_total
+    && quote?.line_items.every(i=>i.item_type!=='discount' && i.readable && i.amount!=null && !isAmbiguousNegativeItem(i))
+    ? {sum:evidence.expected,printed:evidence.actual,difference:evidence.delta} : null
   const sourceRow = !auditStale && redMathCount === 1 && focusFinding?.row_ids.length === 1
     ? boxedItems.find(({ item }) => item.id === focusFinding.row_ids[0]) : undefined
   const eligible = quote?.line_items.filter(i=>i.readable && !isAmbiguousNegativeItem(i) && audit?.row_flags.some(f=>f.row_id===i.id && !['clear','unreadable','abstain','check_negative'].includes(f.label))) ?? []
@@ -950,14 +955,20 @@ export default function App() {
                 </div>
                 <section>
                   <h1 aria-live="polite">{title}</h1>
-                  {evidence ? <div className="proof">
-                    <p>The printed subtotal differs from the item sum. Ask the vendor to confirm it before paying.</p>
+                  {evidence && !pendingSource ? <div className="proof">
+                    <p>{activeSampleId && <strong>{context}. </strong>}Ask what explains the gap before paying.</p>
                     <dl><div><dt>Sum of items</dt><dd>{money(evidence.expected)}</dd></div><div><dt>Printed subtotal</dt><dd>{money(evidence.actual)}</dd></div></dl>
                   </div> : <p>{auditStale || mathDiscrepancyConflict || redMathCount>1 ? verdictHeadline : focusFinding?.message || verdictHeadline}</p>}
                   {unreadableCount>0 && <p className="banner amber">{hasNegativeReview ? `Lines need review (${unreadableCount}). Confirm negative figures or unreadable rows against the original before relying on totals.` : `Unreadable lines (${unreadableCount}). Check the original before relying on totals.`}</p>}
                   <div className="tools">
-                    <button className="btn btn-primary" disabled={auditStale} onClick={()=>go(pendingSource||unreadableCount||mathDiscrepancyConflict?'items':'reply')}>{pendingSource || unreadableCount || mathDiscrepancyConflict?'Review items':'Prepare reply'}</button>
-                    {imagePreviewUrl && (
+                    {counter && <CounterProof key={JSON.stringify([docSessionId,quote.line_items,counter,effectiveVerdictLang])}
+                      {...counter} items={quote.line_items.filter(i=>i.item_type!=='tax')}
+                      initial={effectiveVerdictLang} sample={!!activeSampleId} inspect={id=>{
+                        setZoomed(false)
+                        handleHighlightRows(id ? [id] : [])
+                      }} hasImage={!!imagePreviewUrl}/>}
+                    <button className={counter?'btn':'btn btn-primary'} disabled={auditStale} onClick={()=>go(pendingSource||unreadableCount||mathDiscrepancyConflict?'items':'reply')}>{pendingSource || unreadableCount || mathDiscrepancyConflict?'Review items':'Prepare reply'}</button>
+                    {imagePreviewUrl && !counter && (
                       <button
                         type="button"
                         className="btn"
