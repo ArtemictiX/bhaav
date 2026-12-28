@@ -166,6 +166,7 @@ try {
     assert.ok(await button.isDisabled())
     await form.locator('.receipt-confirm input').check()
     await submitReceipt('manual')
+    assert.equal(await form.locator('.receipt-link').count(),0)
     await shot('resolution', form.locator('.resolution'))
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     await payment.fill('1699')

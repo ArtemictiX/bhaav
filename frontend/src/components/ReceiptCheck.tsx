@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { checkReceipt } from '../api'
 import { money } from '../navigation'
 import type { DiffFinding, Quote } from '../types'
@@ -7,6 +7,7 @@ import { EditableLineItemTable } from './EditableLineItemTable'
 import { CopyNote } from './ServicePlan'
 import './ReceiptCheck.css'
 import { ShiftBars } from './VisualEvidence'
+const LinkReceipt = lazy(()=>import('./OutcomeTracker').then(m=>({default:m.LinkReceipt})))
 
 export function LineEvidence({ finding, estimate, invoice, blocked }: {
   finding: DiffFinding; estimate: Quote; invoice: Quote; blocked: boolean
@@ -140,7 +141,7 @@ function ReceiptForm({ invoice, demo, visit }: { invoice: Quote; demo: boolean; 
       {demo ? 'Compare these example figures as the same job paid in full.' :
         'I checked the same vendor, completed work, units and full payment against the receipt.'}
     </label>
-    <p>Closing clears this check. Figures go to the BHAAV server for arithmetic only. No savings are logged.</p>
+    <p>Closing clears this check. Figures go to the BHAAV server for arithmetic only. No savings are logged automatically.</p>
     <button ref={submitBtn} type="button" className="btn btn-primary" disabled={!confirmed || !payment.value || !!payment.error ||
       !!Object.keys(draft.errors).length || busy} onClick={() => void check()}>{busy ? 'Checking…' : 'Check receipt'}</button>
     {busy && <button type="button" className="text-action" onClick={() => {
@@ -170,6 +171,12 @@ function ReceiptForm({ invoice, demo, visit }: { invoice: Quote; demo: boolean; 
         <ShiftBars labels={['Final bill', 'Paid']} rows={[{name:'Same work',before:result.invoice,after:result.paid}]}/>
         <p>Line names, units, quantities and totals reconcile.{' '}
           {demo ? 'Synthetic example only.' : 'Payment is self-reported.'}</p>
+        {demo && visit && toPaise(result.reduction)===30000n &&
+          <p>That’s 30 cups of chai at ₹10 each. This example stays out of Outcomes.</p>}
+        {!demo && !visit && toPaise(result.reduction)>0n &&
+          <Suspense fallback={<p>Checking pending adjustments…</p>}>
+            <LinkReceipt invoice={bill} reduction={result.reduction} paid={result.paid}/>
+          </Suspense>}
       </div>
     })()}
   </>
