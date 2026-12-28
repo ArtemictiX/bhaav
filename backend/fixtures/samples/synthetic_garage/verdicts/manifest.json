@@ -7,7 +7,7 @@
   "en-IN": {
     "file": "en-IN.mp3",
     "script": "The stated estimate total is ₹18,880. The arithmetic difference is ₹400. GST is billed without a verified GSTIN. Request a corrected bill listing each charge separately.",
-    "speaker": "dev_en_conversational",
+    "speaker": "ishita_enhi_companion",
     "model": "bulbul:v4-flash",
     "translate_model": null
   },

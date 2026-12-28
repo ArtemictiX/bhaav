@@ -73,9 +73,9 @@ V4_SPEAKERS: dict[str, dict[str, str]] = {
     },
     "en-IN": {
         "garage": "simran_en_automobile",
-        "contractor": "dev_en_conversational",
+        "contractor": "ishita_enhi_companion",
         "landlord": "rohan_en_recovery",
-        "default": "dev_en_conversational",
+        "default": "ishita_enhi_companion",
     },
     "bn-IN": {"default": "roopa_bn_conversational"},
     "ta-IN": {"default": "gokul_ta_narration"},
