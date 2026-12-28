@@ -15,7 +15,7 @@
 
 [Hindi](backend/fixtures/samples/synthetic_garage/verdicts/hi-IN.mp3), [Bengali](backend/fixtures/samples/synthetic_garage/verdicts/bn-IN.mp3), [Tamil](backend/fixtures/samples/synthetic_garage/verdicts/ta-IN.mp3), [Telugu](backend/fixtures/samples/synthetic_garage/verdicts/te-IN.mp3), [Marathi](backend/fixtures/samples/synthetic_garage/verdicts/mr-IN.mp3), [Gujarati](backend/fixtures/samples/synthetic_garage/verdicts/gu-IN.mp3), [Kannada](backend/fixtures/samples/synthetic_garage/verdicts/kn-IN.mp3), [Malayalam](backend/fixtures/samples/synthetic_garage/verdicts/ml-IN.mp3), [Punjabi](backend/fixtures/samples/synthetic_garage/verdicts/pa-IN.mp3), [Odia](backend/fixtures/samples/synthetic_garage/verdicts/od-IN.mp3).
 
-**Try the same check in [Sarvam Cowork](COWORK.md).** The read-only connector compares both bills and flags the new line even when the totals match. It cannot send messages or record savings.
+**[Cowork connector](COWORK.md).** Direct MCP calls verified the comparison and all three read-only tools. Native connector approval is pending. No session inside Cowork has been verified.
 
 **Hosted access.** The [backend status](https://bhaav-api-m2f3.onrender.com/api/health) reports the current mode. Six synthetic examples and recorded garage verdicts work without a personal key. The public live pilot has spending limits. Use only redacted documents you have permission to share. Uploads and custom edits can go to Sarvam. Dedicated voice-agent sessions and voice cloning are off on the public host.
 
@@ -77,7 +77,7 @@ flowchart LR
 | Token Factory | [Compare suggestions](backend/app/sarvam/token_factory.py) | Shared words only | Mocked, embeddings pending | ? | ? |
 | Content Studio | [Self-voice](backend/app/sarvam/content_studio.py) | Script preview only | Mocked, pilot blocked | ? | ? |
 
-Each “?” means no product-specific submission receipt or credit record verified here. These 11 rows describe engineering coverage. Hosted availability depends on the deployed backend. Historical live checks do not establish accuracy on complete phone photographs.
+The team recorded 70/70 aggregate Sarvam product points on 29 December. “?” indicates that individual submission or scoring evidence is unavailable here. The aggregate score does not verify a native Cowork session. Historical test results do not establish accuracy on complete phone photographs.
 
 ### Integration details
 
@@ -103,7 +103,7 @@ BHAAV supports **10 Indian languages** (`hi-IN`, `bn-IN`, `ta-IN`, `te-IN`, `mr-
 
 ## Live Smoke Verification (Synthetic Fixtures)
 
-All 7 Sarvam products have been exercised live locally against synthetic fixtures (real redacted bill benchmark `A–I` is initialized under [backend/BENCHMARK.md](backend/BENCHMARK.md) and awaiting reviewed inputs):
+These local checks used synthetic inputs. The separate [personal phone-photo benchmark](backend/BENCHMARK.md) (A–I) still awaits reviewed inputs.
 
 | Layer | Model | Observed Live Result | Latency |
 | :--- | :--- | :--- | ---: |

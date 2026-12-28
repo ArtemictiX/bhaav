@@ -6,7 +6,7 @@ In [Sarvam Cowork](https://docs.sarvam.ai/changelog/2026/11/30), add a private c
 
 Expand the tool result. Look for `total_delta: "0.00"`, `scope_rows: [2]` and a question about approval. The new fee offsets the reduction. There is no verified saving. A conversational answer without a tool invocation does not demonstrate the connector.
 
-On 28 December 2026 a direct HTTP check against the hosted endpoint initialized the protocol, discovered all three tools, reproduced that comparison, calculated the garage discrepancy of ₹400 and returned a Hinglish garage question. This verifies the server. A session inside Cowork still needs independent confirmation.
+On 28 December 2026 a direct HTTP check against the hosted endpoint initialized the protocol, discovered all three tools, reproduced that comparison, calculated the garage discrepancy of ₹400 and returned a Hinglish garage question. The connector was still under review at the last status check. A successful native Cowork session remains unverified.
 
 Use a remote MCP connector with HTTP transport. Name it BHAAV, enter `https://bhaav-api-m2f3.onrender.com/api/mcp` and select no authentication. Leave headers and secrets empty. If your client requires OAuth or SSE, use a client that supports stateless JSON responses over HTTP POST. A browser GET returns service metadata only.
 
