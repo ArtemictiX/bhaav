@@ -72,6 +72,7 @@ function CallSession({ liveAudio, quote, lang, interactive, live, desk, onNote, 
   const [script, setScript] = useState<CallScript | undefined>(() => visitDemo ? visitScript(lang === 'hi-IN') : undefined)
   const [visible, show] = useState(1)
   const [paused, pause] = useState(false)
+  const [speed,setSpeed]=useState(1)
   const [captions, setCaptions] = useState(false)
   const [finished, finish] = useState(false)
   const [replies, setReplies] = useState<string[]>([])
@@ -159,7 +160,11 @@ function CallSession({ liveAudio, quote, lang, interactive, live, desk, onNote, 
         timer=window.setTimeout(advance,300)
       }
       player.onerror=fallback
-      player.onplaying=()=>{clearTimeout(timer);timer=window.setTimeout(fallback,30000)}
+      player.onplaying=player.ontimeupdate=()=>{
+        if(player.paused || player.ended || signal.aborted)return
+        clearTimeout(timer)
+        timer=window.setTimeout(fallback,30000)
+      }
       timer=window.setTimeout(fallback,30000)
       if(player.ended)advance()
       else void player.play().catch(err=>{
@@ -186,9 +191,19 @@ function CallSession({ liveAudio, quote, lang, interactive, live, desk, onNote, 
     return ()=>{
       controller.abort()
       clearTimeout(timer)
-      if(player){player.onerror=player.onended=player.onplaying=null;player.pause()}
+      if(player){player.onerror=player.onended=player.onplaying=player.ontimeupdate=null;player.pause()}
     }
   },[script,count,index,line,paused,finished,interactive,declined,visitDemo,captions,waiting,bundled,quote,canGenerate,useLive,lang,replies])
+
+  function cycleSpeed(){
+    const player=recording.current
+    if(!player)return
+    const next=speed===1 ? 0.8 : speed===0.8 ? 1.25 : 1
+    // Preserve the speed across turns without restarting a clip or requesting speech.
+    player.defaultPlaybackRate=next
+    player.playbackRate=next
+    setSpeed(next)
+  }
 
   function resumeBlocked(){
     const player=recording.current
@@ -238,6 +253,9 @@ function CallSession({ liveAudio, quote, lang, interactive, live, desk, onNote, 
           <button className="text-action" onClick={() => { show(script.turns.length); finish(true) }}>Full transcript</button>
         </>}
         <audio hidden ref={recording} />
+        {!waiting && !captions && !finished && !declined && !completed &&
+          <button type="button" className="text-action" onClick={cycleSpeed}
+            aria-label={`Playback speed ${speed}×. Change speed`}>Speed {speed}×</button>}
         {blockedLine && !finished && !declined && !completed &&
           <button type="button" className="btn" onClick={resumeBlocked}>Tap to play voice</button>}
         {waiting && !finished && !completed && !declined ? <>
