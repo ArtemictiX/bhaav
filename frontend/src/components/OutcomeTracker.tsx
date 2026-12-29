@@ -149,8 +149,9 @@ export function OutcomeTracker({ onProof, vendorType, practiceNote }: Props) {
   const amountInputRef = useRef<HTMLInputElement | null>(null)
   const storageAlertRef = useRef<HTMLDivElement | null>(null)
 
-  const pendingPaise = entries
-    .filter((e) => !e.proof || e.proof === 'verbal')
+  const [pendingOnly,setPendingOnly]=useState(false)
+  const awaiting=entries.filter(pending)
+  const pendingPaise = awaiting
     .reduce((acc, e) => acc + toPaise(e.savedAmount), 0n)
   const verifiedCount = entries.filter((e) => e.proof === 'revised_bill' || e.proof === 'written_reply').length
   useEffect(() => {
@@ -243,6 +244,7 @@ export function OutcomeTracker({ onProof, vendorType, practiceNote }: Props) {
     setEntries(next)
     setUndo(null)
     setNotice(proof==='verbal'?'Awaiting written confirmation. Excluded from savings.':'Adjustment saved')
+    if(proof!=='verbal')setPendingOnly(false)
     setLabel('')
     setProof('verbal')
     setAmount('')
@@ -258,6 +260,7 @@ export function OutcomeTracker({ onProof, vendorType, practiceNote }: Props) {
     setEntries(next)
     setUndo(null)
     setNotice('Written confirmation recorded')
+    if(!next.some(pending))setPendingOnly(false)
   }
 
   function removeEntry(id: string) {
@@ -266,6 +269,7 @@ export function OutcomeTracker({ onProof, vendorType, practiceNote }: Props) {
     setStorageError(null)
     setUndo(entries.find(entry=>entry.id===id) ?? null)
     setNotice('Adjustment removed')
+    if(!next.some(pending))setPendingOnly(false)
     setEntries(next)
     if(!matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const list=document.querySelector('.outcome-list')
@@ -385,7 +389,11 @@ export function OutcomeTracker({ onProof, vendorType, practiceNote }: Props) {
 
       {entries.length > 0 && (
         <div className="outcome-list">
-          {entries.map((entry) => (
+          {awaiting.length>0 && verifiedCount>0 && <button type="button" className="text-action"
+            aria-pressed={pendingOnly} onClick={()=>setPendingOnly(!pendingOnly)}>
+            {pendingOnly?'Show all adjustments':'Awaiting proof only ('+awaiting.length+')'}
+          </button>}
+          {(pendingOnly && verifiedCount>0 && awaiting.length ? awaiting : entries).map((entry) => (
             <div key={entry.id} id={"adjustment-"+entry.id} className="outcome-row">
               <div className="outcome-entry-meta">
                 <strong>{entry.label}</strong>
