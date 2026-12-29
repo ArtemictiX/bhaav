@@ -21,6 +21,10 @@ try {
     await p.clock.setFixedTime(new Date('2026-12-29T05:00:00Z'))
     await p.addInitScript(()=>{
       window.opened=[]
+      Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{
+        if(window.denyCopy)throw Error('Blocked')
+        window.copied=text
+      }}})
       window.open=url=>{window.opened.push(url);return null}
       const key='bhaav_confirmed_outcomes_v1'
       if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify([
@@ -41,11 +45,18 @@ try {
     assert.equal(link.host,'calendar.google.com')
     assert.equal(link.searchParams.get('dates'),'20261230T043000Z/20261230T044500Z')
     assert.doesNotMatch(decodeURIComponent(link.href),/400|Private reference/)
+    await dialog.getByText('Copy draft',{exact:true}).click()
+    assert.equal(await p.evaluate(()=>window.copied),await dialog.locator('.reminder-preview p').innerText())
+    assert.doesNotMatch(await p.evaluate(()=>window.copied),/400|Private reference/)
+    await p.evaluate(()=>window.denyCopy=true)
     await dialog.getByRole('checkbox').check()
     await click('WhatsApp draft')
     const draft=new URL(await p.evaluate(()=>window.opened[1]))
     assert.equal(draft.host,'wa.me')
     assert.match(draft.searchParams.get('text'),/Synthetic example.*₹400 difference/)
+    await dialog.getByText('Copy draft',{exact:true}).click()
+    await dialog.getByText(/Copy the highlighted draft/).waitFor()
+    assert.equal(await p.evaluate(()=>window.getSelection().toString()),draft.searchParams.get('text'))
     const [dl]=await Promise.all([p.waitForEvent('download'),click('Download .ics')])
     const ics=readFileSync(await dl.path(),'utf8')
     assert.ok(ics.split('\r\n').every(s=>Buffer.byteLength(s)<=75))

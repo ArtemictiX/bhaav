@@ -79,6 +79,18 @@ function ReminderForm({reason='clarification',amount,sample}:Props) {
   const dates=valid ? stamp(start)+'/'+stamp(new Date(start.getTime()+15*60000)) : ''
   const google='https://calendar.google.com/calendar/render?'+new URLSearchParams({action:'TEMPLATE',text:title,dates,details:draft})
   const whatsapp='https://wa.me/?'+new URLSearchParams({text:draft})
+  const preview=useRef<HTMLParagraphElement>(null)
+  async function copyDraft(){
+    const source=preview.current
+    try{
+      await navigator.clipboard.writeText(draft)
+      if(source?.textContent===draft)setStatus('Draft copied. Paste it into any messaging app.')
+    }catch{
+      if(!source?.isConnected || source.textContent!==draft)return
+      window.getSelection()?.selectAllChildren(source)
+      setStatus('Copy the highlighted draft manually.')
+    }
+  }
   function future(){
     const current=Date.now()
     setNow(current)
@@ -108,7 +120,9 @@ function ReminderForm({reason='clarification',amount,sample}:Props) {
       <label>Local time<input type="time" value={time} onChange={e=>setTime(e.target.value)}/></label>
     </div>
     {amount && kind===reason && <label className="include-amount"><input type="checkbox" checked={include} onChange={e=>setInclude(e.target.checked)}/>Include {amount} in the reminder and draft</label>}
-    <div className="reminder-preview"><strong>{subject}{figure}</strong><p>{draft}</p></div>
+    <div className="reminder-preview"><strong>{subject}{figure}</strong><p ref={preview}>{draft}</p>
+      <button type="button" className="text-action" onClick={copyDraft}>Copy draft</button>
+    </div>
     <small>Save in your calendar for alerts. WhatsApp opens a draft only. BHAAV stores no reminder and sends nothing automatically.</small>
     {!valid && <small role="alert">Choose a future date and time for your calendar.</small>}
     <div className="reminder-actions">
