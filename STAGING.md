@@ -20,21 +20,21 @@ The electrician example and recorded garage verdicts work without a provider cal
 
 ## Release evidence
 
-| Product | Implemented path | Fixture behavior | Live evidence | Submitted | Credited |
-|---|---|---|---|---|---|
-| Document AI | Extract | Bundled ledgers | Eight paired cropped tables + 12-doc synthetic Indian GST pilot + 12 masked real retail/kaccha tables (`basic`) | ? | ? |
-| Prism | Visual checks and row decisions | Saved decisions or abstention | Synthetic checks | ? | ? |
-| 105B | Questions and rehearsal | Templates | Synthetic rehearsal | ? | ? |
-| Mayura | Verdict translation | Recorded sample or fallback | Nine translated languages | ? | ? |
-| Bulbul | Verdict speech | Exact garage recordings | Ten Indian languages and English | ? | ? |
-| Saaras | Transcription | Manual entry | Hindi and mixed speech sample | ? | ? |
-| Voice Agents | Sahaayak | Practice questions | Local EN, HI and Hinglish pilot | ? | ? |
-| Dictate | Line entry | Text parser | Audio pending | ? | ? |
-| Cowork | [MCP](COWORK.md) | Read-only tools | Hosted discovery and all three tool calls verified over HTTP, Cowork session unverified | ? | ? |
-| Token Factory | [Compare suggestions](backend/app/sarvam/token_factory.py) | Shared words only | Mocked, embeddings pending | ? | ? |
-| Content Studio | [Self-voice](backend/app/sarvam/content_studio.py) | Script preview only | Mocked, pilot blocked | ? | ? |
+| Product | Implemented path | Fixture behavior | Live evidence |
+|---|---|---|---|
+| Document AI | Extract | Bundled ledgers | Eight paired cropped tables + 12-doc synthetic Indian GST pilot + 12 masked real retail/kaccha tables (`basic`) |
+| Prism | Visual checks and row decisions | Saved decisions or abstention | Synthetic checks |
+| 105B | Questions and rehearsal | Templates | Synthetic rehearsal |
+| Mayura | Verdict translation | Recorded sample or fallback | Nine translated languages |
+| Bulbul | Verdict speech | Exact garage recordings | Ten Indian languages and English |
+| Saaras | Transcription | Manual entry | Hindi and mixed speech sample |
+| Voice Agents | Sahaayak | Practice questions | Local EN, HI and Hinglish pilot |
+| Dictate | Line entry | Text parser | One synthetic Hindi clip preserved ₹18,880 and ₹400. Priced item entry remains unverified. |
+| Cowork | [MCP](COWORK.md) | Read-only tools | Hosted discovery and all three tool calls verified over HTTP, Cowork session unverified |
+| Token Factory | [Compare suggestions](backend/app/sarvam/token_factory.py) | Shared words only | One Hindi–English test matched both pairs with `embeddinggemma-2` |
+| Content Studio | [Self-voice](backend/app/sarvam/content_studio.py) | Script preview only | Mocked only. Public cloning disabled. |
 
-The team recorded 70/70 aggregate Sarvam product points on 29 December. “?” indicates that individual submission or scoring evidence is unavailable here. The aggregate score does not verify a native Cowork session. Historical test results do not establish accuracy on complete phone photographs.
+The team recorded 70/70 aggregate Sarvam product points on 29 December. Individual credits were not independently verified. The aggregate score does not verify a native Cowork session.
 
 ## Isolated fixture acceptance checks
 
